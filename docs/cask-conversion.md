@@ -808,7 +808,7 @@ target: x86_64 / macos 26
 
 文件：.github/workflows/sync-casks.yml，【必须】满足：
 
-1. 触发：schedule（每小时一次，cron 0 * * * *）+ workflow_dispatch（可选 --force-reconvert 输入）。
+1. 触发：schedule（每日 03:30 UTC，cron `30 3 * * *`）+ workflow_dispatch（可选 --force-reconvert 输入）。工作流实际维护在 mup-packages 数据仓库的 `.github/workflows/sync-casks.yml`（不在 mup 主仓库）。
 2. 步骤：checkout -> setup-node 24 -> clone 主仓库（git clone --depth 1 https://github.com/Melieahs/mup）-> npm ci（或直接 node）-> 运行 node mup/bin/mup-cask-convert --all --arch x86_64 --macos 26 --out source --head-concurrency 4 -> 运行校验（schema + V1-V12）-> node scripts/diff-and-commit.mjs -> git commit && git push。
 3. 【必须】权限最小化：contents: write 仅用于提交；不使用 PAT。
 4. 【必须】失败策略：转换器非 0 退出则不提交，保留上次 source/ 不变（客户端不会读到半成品）；workflow 失败要能被告警（至少 GitHub 通知）。

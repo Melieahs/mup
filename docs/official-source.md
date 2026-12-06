@@ -181,11 +181,12 @@ the old file is kept and the run reports `wrote=nothing-new`.
 
 ## 5. CI (sync-casks.yml)
 
-The workflow lives in this repository as a template
-(`.github/workflows/sync-casks.yml`) and is executed in the
-**mup-packages** repository:
+The workflow lives in the **mup-packages** data repository at
+`.github/workflows/sync-casks.yml` (not in this repository): it checks out
+mup-packages, clones the public `Melieahs/mup` toolchain and commits only
+changed files under `source/`.
 
-1. Copy `.github/workflows/sync-casks.yml` to mup-packages under the same path.
+1. The file is maintained in mup-packages; edit it there.
 2. Triggers: daily `cron: '30 3 * * *'` plus manual `workflow_dispatch`.
 3. Steps: checkout mup-packages -> clone `Melieahs/mup` (depth 1) ->
    setup-node 20 -> `npm ci && npm run build` ->

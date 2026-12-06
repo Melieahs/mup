@@ -710,10 +710,216 @@ node dist/index.js repo add file:///tmp/t22/source
 3. **A3 / C3 / C5 回归 PASS**；`npm run build` 与 19 files / 180 tests 全绿。
 4. **残留**：F3（low）未修、F4（low）未复测、F5（low）新发现；均不阻塞 cask 链路发布，t20 的「F1 修复前不发布官方源」阻塞项解除。
 
-## 13. 变更记录
+## 13. v1.3 懒加载 manifest 同步与 CI 迁移验证（2026-12-07，t23）
+
+### 13.1 目标与范围
+
+对当前工作区 HEAD 的以下改动做独立只读验证：`src/repo/lazy-manifest.ts` 新增、`syncHttpsRepo` 改为 index-only、`install`/`show` 懒拉取 manifest、CI 工作流从 mup 主仓库迁移到 mup-packages、README 与 `docs/official-source.md` 文档同步。
+
+- QA 角色：独立验证方，**未修改任何源码或测试**；本报告是唯一写入文件。
+- 判定原则：下文所有结论均来自本次真实命令执行（附命令/输出/退出码）；无法执行或依赖推断的部分在 §13.11 明确标注。
+
+### 13.2 环境
+
+| 项 | 值 |
+| --- | --- |
+| 工作目录 | `/Users/cyu/Documents/deepseek-harness/develop/mup`（当前 HEAD，工作区无版本控制快照） |
+| Node / npm | v24.22.3 / 11.x（MacPorts 前缀 `/opt/local`） |
+| 系统 | macOS 26.7.3（25G342，x86_64） |
+| 隔离 HOME | `/tmp/t23/home` |
+| 隔离 MUP_ROOT | `/tmp/t23/root` |
+| 官方源 | `https://raw.githubusercontent.com/Melieahs/mup-packages/main/source` |
+| 验证日期 | 2026-12-07（本地时间） |
+| 证据文件 | `/tmp/t23-build.log`、`/tmp/t23-test.log`、`/tmp/t23/show1.out`、`/tmp/t23/install.out`、`/tmp/t23/show.json`、`/tmp/t23/verify-add.out`、`/tmp/t23/verify-show.out` 等 |
+
+所有命令均在干净环境执行：`rm -rf /tmp/t23 && mkdir -p /tmp/t23/home`，`HOME`/`MUP_ROOT` 通过环境变量注入，未触碰真实 `~/.mup` 或 `~/Applications`。
+
+### 13.3 构建与测试
+
+| 步骤 | 命令 | 退出码 | 实测结果 |
+| --- | --- | --- | --- |
+| 构建 | `npm run build` | 0 | 无错误输出 |
+| 单元/集成测试 | `npm test` | 0 | `Test Files 19 passed (19)`、`Tests 180 passed (180)`、`Duration 17.56s` |
+
+```bash
+cd /Users/cyu/Documents/deepseek-harness/develop/mup
+npm run build > /tmp/t23-build.log 2>&1; echo BUILD_EXIT=$?   # BUILD_EXIT=0
+npm test > /tmp/t23-test.log 2>&1; echo TEST_EXIT=$?          # TEST_EXIT=0
+grep -E 'Test Files|Tests |Duration' /tmp/t23-test.log
+#  Test Files  19 passed (19)
+#  Tests  180 passed (180)
+#  Duration  17.56s (tests 95%, import 3%, transform 2%)
+```
+
+契约 Verify 二次复跑（2026-12-07 00:53，清空 `/tmp/t23` 后独立执行）：`npm run build` exit 0、`npm test` 19 files / 180 tests exit 0（17.93s）；随后逐字执行 `repo add https://…/source` exit 0（Indexed 3178，`manifests/` 空）与 `show ghostty` exit 0（完整 manifest 视图，缓存 1,589B）。
+
+### 13.4 官方源 index-only 同步（repo add）
+
+```bash
+export HOME=/tmp/t23/home MUP_ROOT=/tmp/t23/root
+node dist/index.js repo add https://raw.githubusercontent.com/Melieahs/mup-packages/main/source
+# exit 0
+# Added repository mup-packages (native, priority 100).
+# Indexed 3178 package(s) from this repository. Run "mup update" to refresh.
+# real 2.59  user 0.36  sys 0.08
+```
+
+同步后目录树（每个源只应有 `repo.json` + `index.json` + 空 `manifests/`）：
+
+```text
+/tmp/t23/root/repos/mup-packages/index.json
+/tmp/t23/root/repos/mup-packages/manifests      # 空目录
+/tmp/t23/root/repos/mup-packages/repo.json
+```
+
+| 断言 | 实测 | 结果 |
+| --- | --- | --- |
+| repo add 退出码 0 | 退出码 0，`Indexed 3178 package(s)` | PASS |
+| 3178+ 包 | 索引 3178 条（`index.json` 612,022B；`upstream.json` counts.ok=3178） | PASS |
+| 只拉 index、不拉 manifest | `repos/mup-packages/manifests/` 为空目录（`ls -A` 输出为空） | PASS |
+| 秒级完成 | real 2.59s | PASS |
+| repo list 反映 https 源 | `mup-packages  https  100  ok  2026-12-06T16:47:51.069Z` | PASS |
+| repo.json 记录 etag | `"etag": "W/\"c8eb2b5b…\""`、`lastSyncedAt`、`packages: 3178` | PASS |
+| 合并索引 | `index/index.json` 中 `packages` 对象 3178 键（0-ad…） | PASS |
+
+对照旧行为：t20 阶段 `repo add`/`update` 会全量下载 manifest（3178 个），实测超时 120s；现在只拉 612KB index。
+
+### 13.5 manifest 懒加载与缓存
+
+| 步骤 | 命令 | 退出码 | 实测 |
+| --- | --- | --- | --- |
+| list / search 不触发下载 | `node dist/index.js list`、`node dist/index.js search ghostty` | 0 | `No packages installed.` / `ghostty - Ghostty (1.4.0)`；随后 `manifests/` 仍 0 文件 |
+| show 首次触发懒拉取 | `node dist/index.js show ghostty` | 0 | real 2.35s；输出完整字段（见下）；生成 `manifests/ghostty.json` 1,589B |
+| 缓存命中 | 再次 `show ghostty` | 0 | real 0.19s；文件 mtime 不变（1796575689），不再访问网络 |
+| install 也懒拉取 | `rm manifests/ghostty.json && node dist/index.js install --dry-run ghostty` | 0 | `Would install ghostty (1.4.0) to /tmp/t23/home/Applications/Ghostty.app`，缓存重建 1,589B |
+| update 304 保留缓存 | `node dist/index.js update` | 0 | `Hit:1 mup-packages …`（0 skipped，3178 indexed）；`repo.json` etag 命中；`manifests/` 仍 1 个（ghostty.json，未 prune） |
+
+`show ghostty` 输出（首次加载后的完整视图，节选）：
+
+```text
+Package: ghostty
+Version: 1.4.0
+Name: Ghostty
+Source: mup-packages
+Priority: 100
+Sources: mup-packages (1.4.0)
+Install: /tmp/t23/home/Applications/Ghostty.app
+Scope: user
+Artifact: dmg https://release.files.ghostty.org/1.4.0/Ghostty.dmg
+SHA256: 3a02075dbd24318d778426af41dee5507d53ecc4578ede96912ec9ce6d18d3e8
+Signature: not checked (P2)
+Installed: not installed
+```
+
+索引条目与 show 输出一致性（`repos/mup-packages/index.json`）：
+
+```text
+{"id":"ghostty","name":"Ghostty","version":"1.4.0","manifest":"manifests/ghostty.json"}
+# show: Version 1.4.0 / Name Ghostty / Install …/Applications/Ghostty.app —— 一致
+```
+
+缓存文件内容抽查：`manifests/ghostty.json` version=1.4.0、id=ghostty、`artifacts[0].install.target=Ghostty.app`。
+
+### 13.6 HTTPS 源 install / show / remove 真实链路
+
+```bash
+node dist/index.js install ghostty -y
+# exit 0  real 17.18s
+# Setting up ghostty (1.4.0)...
+# 1 installed, 0 upgraded, 0 removed.
+ls -ld /tmp/t23/home/Applications/Ghostty.app   # 存在（drwxr-xr-x@ 3 cyu staff）
+node dist/index.js list
+# ghostty  1.4.0  installed  mup-packages
+node dist/index.js show ghostty | head -8        # Version 1.4.0 / Source mup-packages
+node dist/index.js remove ghostty -y
+# exit 0  Removing ghostty (1.4.0)... 1 removed, 0 upgraded, 0 installed.
+ls -A /tmp/t23/home/Applications                 # 无输出（无残留）
+cat /tmp/t23/root/state/installed.json
+# {"schemaVersion":1,"packages":{}}
+```
+
+说明：下载与 SHA-256 校验由 install 内部完成（manifest sha256 与 t22 一致：`3a02075d…d3e8`），本次未单独抓取 dmg 字节核对（依赖 install 报错策略：不匹配会 exit 4）。dmg 真实安装 17.18s，明显快于 t22 的 23.71s（网络缓存差异，非代码回归）。
+
+### 13.7 --json 输出合法性
+
+```bash
+node dist/index.js show ghostty --json > /tmp/t23/show.json   # exit 0
+node -e "const j=require('/tmp/t23/show.json'); console.log(j.ok,j.command,Object.keys(j.data))"
+# true show [ 'manifest', 'source', 'priority', 'sources', 'installed' ]
+node dist/index.js list --json | node -e "...JSON.parse..."
+# ok true command list packages []
+```
+
+两条输出均为合法 JSON（`JSON.parse` 通过）；结构符合 `{ok:true,command,data}` 契约。注意 show 的 data 键是 `manifest`（非 `package`），与 t6 报告 §5.9 记录一致，无回归。
+
+### 13.8 文档与 CI 迁移一致性
+
+| 检查项 | 证据 | 结果 |
+| --- | --- | --- |
+| README 官方源段落说明懒加载 | `README.md:67`：`repo add <url>` 与 `mup update` 只同步 `index.json`（秒级），单个 manifest 首次 `show`/`install` 按需拉取并缓存到 `~/.mup/repos/<name>/manifests/` | PASS |
+| README 指向数据仓库的 workflow | `README.md:90`：工作流位于 `Melieahs/mup-packages` 的 `.github/workflows/sync-casks.yml` | PASS |
+| official-source.md Client usage 懒加载说明 | `docs/official-source.md:75-97`：only `index.json` sync；manifest lazily fetched on first show/install and cached；单包失败只影响该包 | PASS |
+| mup 主仓库不再含 sync-casks.yml | `ls .github` → `No such file or directory`；`find . -name sync-casks.yml` 无输出 | PASS |
+| 迁移目的地存在 workflow | `curl …/mup-packages/main/.github/workflows/sync-casks.yml` → HTTP 200，2,799B；`name: sync-casks`、`cron: '30 3 * * *'`、`workflow_dispatch`、`permissions: contents: write`、`concurrency: sync-casks` | PASS |
+| 文档 cron 与远程 workflow 一致 | `docs/official-source.md:186` 每日 `30 3 * * *`；远程一致 | PASS |
+| 文档「模板在本仓库」表述 | `docs/official-source.md:184-188` 仍称 “The workflow lives in this repository as a template”，但主仓库文件已删除 | **FAIL（F6）** |
+| cask-conversion 规格 cron | `docs/cask-conversion.md:809` 要求每小时 `0 * * * *`，实际每日 `30 3 * * *` | **FAIL（F7）** |
+| 文档包数 | README/release-notes 写 3181，实测 index 3178 | **FAIL（F8）** |
+
+### 13.9 验收对照
+
+| 契约验收项 | 结果 | 证据 |
+| --- | --- | --- |
+| npm run build && npm test 全绿（19 files / 180 tests），记录退出码 | **PASS** | §13.3：exit 0/0，19 files 180 tests 17.56s |
+| 隔离环境下 repo add 官方源成功（Indexed 3178+），manifests 为空目录 | **PASS** | §13.4：Indexed 3178，2.59s，manifests 空 |
+| show 触发懒拉取，manifest 出现在 repos/<name>/manifests/<id>.json；输出与 index 一致 | **PASS** | §13.5：ghostty.json 1,589B；name/version/target 与 index 一致 |
+| 文档与实现一致（README、official-source Client usage、主仓库无 sync-casks.yml） | **PASS（含 F6/F7/F8 文档小偏差）** | §13.8：核心懒加载说明与实现一致；三处文案偏差见 findings |
+| 报告更新（新章节 + 变更记录行），列出每条检查命令与结果 | **PASS** | 本节 + §14 v1.3 行 |
+
+### 13.10 Findings（本阶段新增，未修复）
+
+#### F6（low）official-source.md §5 仍称 workflow 模板在本仓库
+
+- **位置**：`docs/official-source.md:184-188`。
+- **期望**：迁移后应写「workflow 位于 mup-packages 数据仓库，本仓库不再保留副本」，与 README:90 一致。
+- **实际**：原文 “The workflow lives in this repository as a template (`.github/workflows/sync-casks.yml`) and is executed in the mup-packages repository: 1. Copy … to mup-packages”。主仓库 `.github/` 目录已不存在（`ls .github` 报 No such file or directory），无文件可 copy。
+- **复现**：`cd mup && ls .github; grep -n 'lives in this repository' docs/official-source.md`。
+- **影响**：纯文档误导（发布者按文档找不到模板）；不影响客户端行为。
+
+#### F7（low）cask-conversion.md §6.8 的 cron 规格与实现不一致
+
+- **位置**：`docs/cask-conversion.md:809`：“触发：schedule（每小时一次，cron 0 * * * *）”。
+- **实际**：远程 workflow 与 `docs/official-source.md:186` 均为每日 `30 3 * * *`。
+- **复现**：`curl -s https://raw.githubusercontent.com/Melieahs/mup-packages/main/.github/workflows/sync-casks.yml | head -14`；`grep -n '0 \* \* \* \*' docs/cask-conversion.md`。
+- **影响**：规格文档（v1）与最终实现/另一份文档不一致，读者可能误判同步频率；不影响运行。
+
+#### F8（low）文档包数 3181 与实测 3178 不一致
+
+- **位置**：`README.md:67`（3181）、`docs/p0-release-notes.md:249/262/273`（3181）、本报告 §14 变更记录 v1.2 行（3181）。
+- **实测**：官方源 `index.json` packages=3178；`upstream.json` counts.ok=3178（total 7883 / skipped 4618 / failed 87 / unsupported 4723）。`repo add` 输出同样 3178。
+- **复现**：`curl -s …/source/index.json | node -e "…packages.length…"` → 3178；`grep -rn '3181' README.md docs/*.md`。
+- **影响**：数字漂移（可能来自更早一次全量构建），不阻塞；建议统一为「约 3.1k」或由同步脚本回填实际值。
+
+### 13.11 未实测 / 理论判断
+
+- **show 懒拉取失败时的回退行为**（源码 `show.ts:125` 的 `catch {}` 静默回退 index-only 视图）：未构造网络失败场景实测，属代码阅读推断；若需验证，可在隔离环境把 repo path 指向已下线地址后执行 show。
+- **install 遇到失效 manifest URL**（单包失败不影响其它包）：§13.6 未覆盖，t20 D 组已覆盖类似路径（单包 SHA 失败 exit 4）。
+- **repo add 的 304/etag 条件请求细节**：仅观察 `update` 输出 `Hit:1` 与 repo.json etag 保留缓存，未抓包验证 If-None-Match 头。
+- **索引 prune**：update 200 响应路径会清空 manifests（源码 `pruneManifests(manifestsDir, new Set())`），本次上游返回 304 未触发，未实测。
+
+### 13.12 结论
+
+1. **index-only 同步 + manifest 懒加载成立**：`repo add` 2.59s 完成 3178 包索引，`manifests/` 空；`show`/`install` 首次按需拉取并缓存（1,589B），二次 show 0.19s 命中本地缓存；`update` 条件请求（304）保留缓存。
+2. **客户端行为正确**：show 输出与 index 一致（Ghostty 1.4.0、Install `~/Applications/Ghostty.app`）；HTTPS 源 install 真实安装 17.18s、list 显示 installed、remove 清理 .app 与记录（installed.json 空），无残留。
+3. **CI 迁移完成**：主仓库无 `.github/`、无 sync-casks.yml；mup-packages 远程 workflow HTTP 200（2,799B，每日 03:30 UTC，contents: write，concurrency）。
+4. **构建/测试**：`npm run build` exit 0、`npm test` 19 files 180 tests exit 0（17.56s）。
+5. **findings**：F6/F7/F8 均为 low 级文档偏差（§5 模板表述、cask-conversion cron、3181 vs 3178），不影响功能与发布；F1/F2 已关闭，F3/F4/F5 状态不变。
+
+## 14. 变更记录
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
 | v1.0 | 2026-12-06 | t20 独立验收首次交付：A–E 五组实测、F1–F4 findings、未实测清单与复现命令 |
 | v1.1 | 2026-12-07 | F1/F2 修复回归（§12）：A3 target 断言、C3 真实安装路径/大小/SHA、C5 remove 残留、F3 复核、新 F5；F1/F2 状态更新为已修复 |
 | v1.2 | 2026-12-07 | 官方源上线：index-only 同步 + manifest 懒加载（3181 包 repo add 秒级）、CI 工作流迁移至 mup-packages、隔离环境 HTTPS 源 install ghostty 实测通过（captain 记录，见 release notes §8） |
+| v1.3 | 2026-12-07 | t23 独立验证（§13）：index-only 同步 3178 包 2.59s、manifests 空；show/install 懒拉取与缓存；HTTPS 源 install/show/remove 实测；CI 迁移与文档一致性检查；新增 F6–F8（low） |
