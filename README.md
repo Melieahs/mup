@@ -64,7 +64,7 @@ mup list && mup show ghostty
 mup remove -y ghostty
 ```
 
-> 说明：上面的 URL 就是官方源（`Melieahs/mup-packages` 数据仓库的 `source/`，当前 x86_64 + macOS 26，3181 个可安装包）。`repo add <url>` 与 `mup update` 只同步 `index.json`（秒级完成）；单个包的 manifest 在首次 `show`/`install` 时按需拉取并缓存到 `~/.mup/repos/<name>/manifests/`。同步失败保留旧副本，`repo.json` 标记 state=error；http 明文 URL 会被拒绝（退出码 7）。
+> 说明：上面的 URL 就是官方源（`Melieahs/mup-packages` 数据仓库的 `source/`，当前 x86_64 + macOS 26，3,100+ 个可安装包（随上游每日同步变化））。`repo add <url>` 与 `mup update` 只同步 `index.json`（秒级完成）；单个包的 manifest 在首次 `show`/`install` 时按需拉取并缓存到 `~/.mup/repos/<name>/manifests/`。同步失败保留旧副本，`repo.json` 标记 state=error；http 明文 URL 会被拒绝（退出码 7）。
 
 ### 自己生成官方源（发布端）
 

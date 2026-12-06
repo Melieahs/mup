@@ -246,7 +246,7 @@ exit=0
 ### 8.2 本轮变更点（含缺陷修复）
 
 - **F1(high) `install.target` 错位修复**：converter 原按 docs/cask-conversion.md §4.2 输出 `install.target='~/Applications/<X>.app'`，与客户端 P0 契约（target 必须是相对 `install.dir` 的 bundle 名）冲突，真实安装曾落到 `$HOME/Applications/~/Applications/<X>.app`。已修复：converter 改为输出 `bundleName` 相对名，规格 §4.2 与示例同步修订；回归由 QA 任务 t22 跟踪（[`docs/cask-test-report.md`](cask-test-report.md)）。
-- **懒加载 manifest**：官方源 3181 个包的 `index.json` 一次同步即完成（秒级）；此前 `repo add`/`update` 会全量拉取 manifest，实测超时 120s。现在缺失的 manifest 在 `show`/`install` 时按需拉取并缓存（`src/repo/lazy-manifest.ts`），单个失败只影响该包。
+- **懒加载 manifest**：官方源 3,100+ 个包的 `index.json` 一次同步即完成（秒级）；此前 `repo add`/`update` 会全量拉取 manifest，实测超时 120s。现在缺失的 manifest 在 `show`/`install` 时按需拉取并缓存（`src/repo/lazy-manifest.ts`），单个失败只影响该包。
 - **CI 工作流迁移**：`sync-casks.yml` 从 mup 主仓库移到 mup-packages 数据仓库（主仓库的 schedule 会 checkout 错仓库，且 `GITHUB_TOKEN` 不能跨仓库 push）。
 - build-source 补传 `--format-hints`（原仅 HEAD 探测路径携带，离线 hints 不生效）。
 - tests/scripts 用例由 `spawnSync` 改异步 spawn（`spawnSync` 阻塞 vitest worker 事件循环，导致同进程 fixture 服务超时）。
@@ -259,7 +259,7 @@ exit=0
 | 2 | 边界 | `binary` / `manpage` 等 app/dmg/zip 之外的 artifact 类型不支持：converter 标 `unsupported` 入报告 |
 | 3 | 边界 | `mup-cask-convert` 本身**不联网**：输入须是本地 Cask JSON（联网抓取由 `scripts/build-source.mjs --casks` 承担） |
 | 4 | 边界 | 同步工作流在 mup-packages 数据仓库运行（主仓库不含 cask 数据，也不运行同步）；仓库默认 `GITHUB_TOKEN` 即可 push `source/` |
-| 5 | 边界 | 官方源已上线：`https://raw.githubusercontent.com/Melieahs/mup-packages/main/source`（x86_64 + macOS 26，3181 个可安装包）；Apple Silicon 源（`source-arm64/`）尚未生成 |
+| 5 | 边界 | 官方源已上线：`https://raw.githubusercontent.com/Melieahs/mup-packages/main/source`（x86_64 + macOS 26，3,100+ 个可安装包，随上游每日同步变化）；Apple Silicon 源（`source-arm64/`）尚未生成 |
 | 6 | backlog | cask-test-report F3（`--check` 仍要求 `--output`）、F4（同步失败时全局 index 重写 `generatedAt`，源级副本保留）为 low，进 backlog |
 | 7 | 继承 | v0.1.0 的 L1–L4 与 R2-1/R2-2（见 §5）继续有效 |
 
@@ -270,5 +270,5 @@ npm run build && npm test   →  Test Files 19 passed (19), Tests 180 passed (18
 node bin/mup-cask-convert.mjs --input tests/fixtures/casks/vlc.json --output /tmp/… --index → exit 0
 node scripts/build-source.mjs --input tests/fixtures/casks --output /tmp/… → total=8 ok=6 skipped=1 failed=1, exit 0
 隔离环境 file:// 源 version→repo add→install -y→list→show→search→remove 全链路 exit 0（同 §3 流程）
-隔离环境 HTTPS 官方源：repo add（Indexed 3181 package(s)，秒级）→install ghostty -y→show（SHA256 3a02075d…d3e8，codesign/spctl pass）→remove 全链路 exit 0
+隔离环境 HTTPS 官方源：repo add（Indexed 3178 package(s)，秒级）→install ghostty -y→show（SHA256 3a02075d…d3e8，codesign/spctl pass）→remove 全链路 exit 0
 ```
