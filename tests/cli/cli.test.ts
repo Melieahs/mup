@@ -166,11 +166,8 @@ describe('repositories', () => {
     expect(again.stderr).toContain('already exists');
   });
 
-  it('rejects relative paths and tap shorthand with exit 2', () => {
+  it('rejects relative paths with exit 2', () => {
     expect(run(['repo', 'add', 'local', '--path', 'relative/dir']).status).toBe(2);
-    const tap = run(['repo', 'add', 'owner/repo']);
-    expect(tap.status).toBe(2);
-    expect(tap.stderr).toContain('tap');
   });
 
   it('rejects an invalid repository source with exit 1 and leaves no config', () => {
@@ -249,7 +246,7 @@ describe('error prefixes and the empty merged index (F7r, F10/A50)', () => {
   it('F7r: usage errors carry exactly one "mup: " prefix', () => {
     const cases: string[][] = [
       ['help', 'bogus'],
-      ['repo', 'add', 'x', 'owner/repo'],
+      ['repo', 'add', 'x', '--path', 'relative/dir'],
       ['install', '--bogus'],
       ['repo', 'add', 'n', '--path'],
     ];

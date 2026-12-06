@@ -67,6 +67,8 @@ export interface RepoAddInput {
   name: string;
   path: string;
   priority?: number;
+  /** "tap" for a GitHub Cask tap; a tap is converted on sync, not read here. */
+  kind?: 'native' | 'tap';
 }
 
 /** Validate the source, then persist config.json; returns the new entry. */
@@ -80,7 +82,12 @@ export function repoAdd(root: string, input: RepoAddInput): RepoConfig {
     });
   }
   const storedPath = normalizeRepoSourcePath(input.path);
-  if (!isHttpsSource(storedPath)) {
+  const kind = input.kind ?? 'native';
+  if (kind === 'tap') {
+    // A tap is fetched and converted by its first sync (mup repo add reports a
+    // warning and keeps the registration when that fails), so there is no local
+    // index.json to validate here.
+  } else if (!isHttpsSource(storedPath)) {
     const resolved = repoSourcePath(storedPath);
     if (!existsSync(resolved)) {
       throw new MupError(EXIT.RUNTIME, 'invalid repository at ' + storedPath + ': directory not found', {
@@ -101,7 +108,7 @@ export function repoAdd(root: string, input: RepoAddInput): RepoConfig {
   }
   const entry: RepoConfig = {
     name: input.name,
-    kind: 'native',
+    kind,
     path: storedPath,
     priority,
     enabled: true,

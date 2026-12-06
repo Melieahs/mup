@@ -15,6 +15,7 @@ import { homeDir } from '../../core/paths.js';
 import { mergeIndexes, readRepoIndexes, writeGlobalIndex } from '../../repo/global-index.js';
 import { deriveRepoName } from '../../repo/http-source.js';
 import { repoAdd, repoList, repoRemove } from '../../repo/manage.js';
+import { deriveTapName, githubRepoRef, tapShorthand, tapUrl } from '../../repo/tap.js';
 import { syncRepo } from '../../repo/sync.js';
 import { optionValue } from '../parser.js';
 import { hostArch, hostOsVersion } from '../env.js';
@@ -45,6 +46,7 @@ interface RepoAddRequest {
   name: string;
   path: string;
   priority?: number;
+  kind: 'native' | 'tap';
   /** true when the name was derived from the URL (repo add <url>) */
   autoNamed: boolean;
 }
@@ -72,6 +74,9 @@ function parseRepoAdd(ctx: CommandContext): RepoAddRequest {
   let name: string;
   let rawPath: string;
   let autoNamed = false;
+  // owner/tap is a tap shorthand only when it is the sole positional source:
+  // an explicit --path or a second positional is a filesystem path (2 if relative).
+  let shorthandEligible = false;
 
   if (nameOption !== undefined) {
     if (second !== undefined) {
@@ -80,7 +85,7 @@ function parseRepoAdd(ctx: CommandContext): RepoAddRequest {
     if (first !== undefined && pathOption !== undefined) {
       throw usage('repo add 同时给出了位置路径和 --path');
     }
-    if (first !== undefined && !isUrlLike(first)) {
+    if (first !== undefined && !isUrlLike(first) && tapShorthand(first) === undefined) {
       throw usage('repo add 同时给出了名称参数和 --name');
     }
     const source = first ?? pathOption;
@@ -89,6 +94,7 @@ function parseRepoAdd(ctx: CommandContext): RepoAddRequest {
     }
     name = nameOption;
     rawPath = source;
+    shorthandEligible = source === first && pathOption === undefined;
   } else if (first === undefined) {
     throw usage('repo add 需要 <name> <path> 或 <url>');
   } else if (second !== undefined) {
@@ -103,15 +109,31 @@ function parseRepoAdd(ctx: CommandContext): RepoAddRequest {
     rawPath = first;
     name = deriveRepoName(first);
     autoNamed = true;
-  } else if (first.includes('/') && !first.startsWith('/')) {
-    throw new MupError(EXIT.USAGE, 'tap shorthand is not supported in P0', {
-      hint: 'add the source by url or path: mup repo add <url> or mup repo add <name> --path <absolute-dir>',
-    });
+    shorthandEligible = true;
+  } else if (tapShorthand(first) !== undefined) {
+    // owner/tap: a GitHub Cask tap, resolved to owner/homebrew-tap.
+    rawPath = first;
+    name = '';
+    autoNamed = true;
+    shorthandEligible = true;
   } else {
-    throw usage('repo add 需要 --path <dir> 或 https:// URL');
+    throw usage('repo add 需要 --path <dir>、https:// URL 或 owner/tap');
   }
 
-  return { name, path: rawPath, priority, autoNamed };
+  // A Tap shorthand or a GitHub tap URL becomes a converted tap source; the
+  // stored path is the canonical https://github.com/owner/homebrew-... URL.
+  const shorthandRef = shorthandEligible ? tapShorthand(rawPath) : undefined;
+  const tapRef = shorthandRef ?? githubRepoRef(rawPath);
+  let kind: 'native' | 'tap' = 'native';
+  if (tapRef !== undefined) {
+    kind = 'tap';
+    rawPath = shorthandRef !== undefined
+      ? tapUrl(tapRef)
+      : 'https://github.com/' + tapRef.owner + '/' + tapRef.repo;
+    if (autoNamed || name === '') name = deriveTapName(tapRef, rawPath);
+  }
+
+  return { name, path: rawPath, priority, kind, autoNamed };
 }
 
 /** Rebuild $MUP_ROOT/index/index.json from every enabled native source. */
@@ -120,7 +142,7 @@ function refreshGlobalIndex(root: string): void {
   const { config } = loadConfig(root);
   const listed = repoList(root).repos;
   const candidates = config.repos
-    .filter((repo) => repo.enabled !== false && repo.kind === 'native')
+    .filter((repo) => repo.enabled !== false && (repo.kind === 'native' || repo.kind === 'tap'))
     .map((repo) => {
       const index = indexes.get(repo.name);
       if (index === undefined) return null;
@@ -148,9 +170,14 @@ async function runRepoAdd(ctx: CommandContext, root: string): Promise<CommandOut
         });
       }
     }
-    const entry = repoAdd(root, { name: request.name, path: request.path, priority: request.priority });
+    const entry = repoAdd(root, {
+      name: request.name,
+      path: request.path,
+      priority: request.priority,
+      kind: request.kind,
+    });
     const lines = [
-      'Added repository ' + entry.name + ' (native, priority ' + String(entry.priority ?? 100) + ').',
+      'Added repository ' + entry.name + ' (' + entry.kind + ', priority ' + String(entry.priority ?? 100) + ').',
     ];
     const stderrLines: string[] = [];
     let indexed = 0;
@@ -204,11 +231,13 @@ function runRepoList(ctx: CommandContext, root: string): CommandOutcome {
       'Name'.padEnd(20) + 'Type'.padEnd(10) + 'Priority'.padEnd(10) + 'State'.padEnd(10) + 'Last synced',
     );
     for (const repo of repos) {
-      const type = repo.path.startsWith('https://')
-        ? 'https'
-        : repo.path.startsWith('file://')
-          ? 'file://'
-          : repo.kind;
+      const type = repo.kind === 'tap'
+        ? 'tap'
+        : repo.path.startsWith('https://')
+          ? 'https'
+          : repo.path.startsWith('file://')
+            ? 'file://'
+            : repo.kind;
       lines.push(
         repo.name.padEnd(20) +
           type.padEnd(10) +

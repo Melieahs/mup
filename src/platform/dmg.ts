@@ -21,8 +21,12 @@ export function unpackDmg(archivePath: string, workDir: string): DmgUnpackResult
   const mountPoint = path.join(workDir, 'mnt');
   mkdirSync(mountPoint, { recursive: true });
   const warnings: string[] = [];
+  // Some dmgs ship a license agreement (deskflow, for example); hdiutil then
+  // waits for confirmation on stdin. "Y" accepts it; dmgs without an SLA never
+  // read stdin, so the input is harmless there.
   const attach = runCmd('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mountPoint, archivePath], {
     timeoutMs: MOUNT_TIMEOUT_MS,
+    stdin: 'Y\n',
   });
   if (!attach.ok) {
     rmSync(mountPoint, { recursive: true, force: true });

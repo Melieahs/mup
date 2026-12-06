@@ -69,8 +69,8 @@ export function validateConfig(value: unknown, filePath = 'config.json'): Config
     if (typeof repo.name !== 'string' || repo.name === '') {
       throw corrupt(filePath, 'repos[' + index + '].name must be a non-empty string');
     }
-    if (repo.kind !== 'native' && repo.kind !== 'cask') {
-      throw corrupt(filePath, 'repos[' + index + '].kind must be "native" or "cask"');
+    if (repo.kind !== 'native' && repo.kind !== 'cask' && repo.kind !== 'tap') {
+      throw corrupt(filePath, 'repos[' + index + '].kind must be "native", "cask" or "tap"');
     }
     if (typeof repo.path !== 'string' || repo.path === '') {
       throw corrupt(filePath, 'repos[' + index + '].path must be a non-empty string');

@@ -12,6 +12,8 @@ export const DEFAULT_TIMEOUT_MS = 120_000;
 
 export interface CmdOptions {
   timeoutMs?: number;
+  /** Text written to the child's stdin (hdiutil's license prompt needs "Y"). */
+  stdin?: string;
 }
 
 export interface CmdResult {
@@ -28,6 +30,7 @@ export function runCmd(command: string, args: string[], opts: CmdOptions = {}): 
     encoding: 'utf8',
     timeout: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     maxBuffer: 16 * 1024 * 1024,
+    ...(opts.stdin === undefined ? {} : { input: opts.stdin }),
   });
   if (res.error) {
     const errno = res.error as NodeJS.ErrnoException;

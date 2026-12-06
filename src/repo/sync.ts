@@ -17,6 +17,7 @@ import { loadManifest } from '../core/manifest.js';
 import { rootPaths } from '../core/paths.js';
 import { fetchRepoIndex, isHttpsSource } from './http-source.js';
 import { readSourceIndex, repoSourcePath } from './source-index.js';
+import { syncTapRepo } from './tap.js';
 
 export interface SyncOptions {
   home?: string;
@@ -79,6 +80,16 @@ function pruneManifests(manifestsDir: string, keepIds: Set<string>): void {
 
 /** Sync one configured repo; never throws for source/manifest problems. */
 export async function syncRepo(root: string, repo: RepoConfig, opts: SyncOptions = {}): Promise<SyncResult> {
+  // A tap is a GitHub repository converted client-side into the same native
+  // layout, so it must be handled before the generic https branch.
+  if (repo.kind === 'tap') {
+    return syncTapRepo(root, repo, {
+      home: opts.home,
+      hostArch: opts.hostArch,
+      osVersion: opts.osVersion,
+      timeoutMs: opts.httpTimeoutMs,
+    });
+  }
   if (isHttpsSource(repo.path)) return syncHttpsRepo(root, repo, opts);
   return syncLocalRepo(root, repo, opts);
 }

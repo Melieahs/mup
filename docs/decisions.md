@@ -111,6 +111,8 @@
 
 ## D8 软件源添加支持 Tap 简写与自动类型检测
 
+> **状态（2026-12-07）**：Tap 简写已实现，GitHub tap 由客户端静态转换（见 D16）。下面的「自动检测仓库类型」对 https 原生源仍然有效；tap 源不再需要用户安装转换器。
+
 **决定**：
 - `mup repo add <owner>/<name>` 自动解析为 `https://github.com/<owner>/homebrew-<name>`（若 `name` 已以 `homebrew-` 开头则不再重复添加），也支持完整 Git URL 与非 GitHub 仓库。
 - 添加时自动检测仓库类型：根目录有 `index.json`/`manifests/` → 原生 mup 源；有 `Casks/` 或 `*.rb` → Cask 源；都不是 → 报错回滚。
@@ -212,5 +214,23 @@
 **理由**：源数据与程序分仓，避免每次同步污染主仓库历史与体积；Actions 周期同步 + 只提交变化让客户端「拉到的就是最新的、且历史可审」；`upstream.json` 提供完整追溯，满足 D12 的「转换成功不等于可信」。
 
 **影响**：客户端需要 https 源支持（`docs/cask-conversion.md` §7 与 §10 的最小改动清单 C1–C9）；官方源首发只发布 x86_64 产物，arm64 通过 workflow matrix 生成到独立目录，P0 不实现单源多架构自动选择。
+
+---
+
+## D16 第三方 GitHub Cask tap：客户端静态解析 `.rb`（2026-12-07）
+
+**背景**：用户要求 `mup repo add deskflow/tap` 直接可用（m01345）。D13 为避免解释整门 Ruby DSL，把官方源的输入改成预计算 JSON；但第三方 tap 往往只有几十个 cask，且用户不应被迫安装 Homebrew、git 或单独的转换器才能添加一个 tap。
+
+**决定**：
+1. `repo add <owner>/<tap>` 解析为 GitHub 仓库 `<owner>/homebrew-<tap>`（已有 `homebrew-` 前缀则不重复）；`repo add https://github.com/<owner>/<repo>` 也识别为 tap 源。显式 `--path` 或第二个位置参数仍按本地路径处理（相对路径 → 退出码 2）。
+2. 客户端从 `https://codeload.github.com/<owner>/<repo>/tar.gz/refs/heads/<main|master>` 下载 tarball（不调用 GitHub API、不依赖 git/brew），解开后定位 `Casks/`，对 `**/*.rb` 做**静态**解析（`src/converter/ruby.ts`：只识别字面量 DSL、字符串插值 `#{version}`/`#{arch}` 与 `on_arm`/`on_intel` 块，不执行 Ruby、不做任意表达式求值），再复用 JSON 转换器 `mapCask` 生成 Manifest。
+3. 转换结果写入 `$MUP_ROOT/repos/<name>/` 的 native 布局（`index.json` + `manifests/<id>.json` + `repo.json`），此后 `install/show/update` 与普通 native 源走完全相同的路径；源的 `kind` 记为 `tap`。
+4. 失败（网络、解包、找不到 `Casks/`）保留上次成功副本，`repo.json` 标记 `state=error`；单个 cask 解析失败只记入报告/警告（`skipped`），不影响其他包。
+5. 无法静态确定的 DSL（`preflight`/`postflight`/`conflicts_with`/未识别的 artifact 等）记入 `unsupported`，`sha256 :no_check` 记为「无校验值」并在安装时警告；不静默忽略。
+6. tap 转换是 `repo add`/`update` 时的客户端缓存行为，不改变 D13「官方源在发布端转换」的路线，也不需要 D9 的转换器分发。
+
+**理由**：静态解析的范围由常用 DSL 子集限定，安全面与维护成本远小于解析全量官方 Cask；客户端本地转换让长尾 tap 零依赖可用。
+
+**影响**：新增 `src/repo/tap.ts`、`src/converter/ruby.ts`，`RepoConfig/RepoMeta.kind` 增加 `tap`；已知限制：只支持 GitHub tap（不支持任意 git 主机）、每次 `update` 重新下载 tarball（无增量）、`hdiutil` 挂载带 SLA 的 dmg 时自动回答 `Y`。
 
 

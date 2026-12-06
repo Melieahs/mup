@@ -14,7 +14,7 @@
 |------|------|
 | `version` / `help` | 版本信息与帮助（`--version`/`-h` 等价） |
 | `update` | 读已注册源的本地 `index.json` 合并全局索引（多源按 priority → official → lastSyncedAt 仲裁）；逐包 V1–V9 校验 |
-| `install` | zip/dmg → .app 安装；file:// 复制与 https 下载（60s 超时、重定向 ≤5）；SHA-256 校验；quarantine 保留；codesign/spctl 结果记录不阻断；`--dry-run` 零写入 |
+| `install` | zip/dmg → .app 安装；file:// 复制与 https 下载（连接/空闲超时 600s、重定向 ≤5）；TTY 下载进度行；SHA-256 校验；quarantine 保留；codesign/spctl 结果记录不阻断；`--dry-run` 零写入 |
 | `remove` | 只删记录中的 .app 本体与记录；运行中检测、路径安全校验；不触碰 uninstall.paths/用户数据 |
 | `list` / `show` / `search` | 已安装列表（含 orphaned 检测）、包详情（多源聚合、Signature 标注 not checked (P2)）、关键词搜索 |
 | `repo add/list/remove` | 本地 / file:// 源注册（写入 `config.json`）、状态查看、移除（保留已安装记录） |
@@ -229,6 +229,7 @@ exit=0
 | 2026-12-06 | 0.1.0（验收前修订） | K1 warning 双前缀修复（platform 层去重前缀）并复验 build + 133 tests；F7/K1 关闭 |
 | 2026-12-06 | 0.1.0（最终验收） | t13 修复 F7r 错误双前缀与 A50 空配置索引；测试 135 项全绿；隔离环境 install→list→show→remove 冒烟通过 |
 | 2026-12-07 | 0.2.0 | HTTPS 软件源（`repo add <https:// URL>`）、`mup-cask-convert` 独立转换器、官方源构建与 CI 模板；converter F1(high) `install.target` 错位修复（详见 §8） |
+| 2026-12-07 | 0.2.1 | GitHub Cask tap 简写 `repo add <owner>/<tap>`（客户端静态解析 `.rb`，D16）；带 SLA 的 dmg 自动确认；测试 24 文件 206 项（详见 §9） |
 
 ## 8. v0.2 增量发布说明（2026-12-07）
 
@@ -272,3 +273,34 @@ node scripts/build-source.mjs --input tests/fixtures/casks --output /tmp/… →
 隔离环境 file:// 源 version→repo add→install -y→list→show→search→remove 全链路 exit 0（同 §3 流程）
 隔离环境 HTTPS 官方源：repo add（Indexed 3178 package(s)，秒级）→install ghostty -y→show（SHA256 3a02075d…d3e8，codesign/spctl pass）→remove 全链路 exit 0
 ```
+
+## 9. v0.2.1 增量发布说明（2026-12-07）：第三方 Cask tap
+
+### 9.1 新能力
+
+| 能力 | 说明 | 参考 |
+|------|------|------|
+| Tap 简写 | `mup repo add deskflow/tap` → `github.com/deskflow/homebrew-tap`（`homebrew-` 不重复加）；`repo add https://github.com/<owner>/<repo>` 同样识别；自动命名 `<owner>-<tap>`，`--name` 可覆盖；源类型 `tap`，`repo list` 的 Type 列显示 | decisions [D16](decisions.md)、cask-conversion §6.11 |
+| 客户端静态转换 | codeload 下载 tarball（main→master 回退，不调用 GitHub API/git/brew）→ 定位 `Casks/` → 静态解析 `Casks/**/*.rb`（字面量 DSL、`arch arm:/intel:`、`on_arm/on_intel`、`uninstall`、多行 `zap`）→ 复用 `mapCask` → 写 `repos/<name>/` 的 native 布局；**不执行 Ruby** | `src/repo/tap.ts`、`src/converter/ruby.ts` |
+| 失败保留 | 网络/解包失败保留上次成功副本并标记 `state=error`；单包解析失败只记 skipped/warnings，不影响其他包 | `src/repo/tap.ts` |
+| SLA dmg | `hdiutil attach` 通过 stdin 回答 `Y`，deskflow 等带许可协议的 dmg 可正常挂载；无 SLA 的 dmg 不受影响 | `src/platform/dmg.ts`、`src/platform/exec.ts` |
+
+### 9.2 验证
+
+```
+npm run build && npx vitest run   →  Test Files 24 passed (24), Tests 206 passed (206), exit 0
+隔离环境（HOME/MUP_ROOT 均指向 /tmp）：
+  mup repo add deskflow/tap   → Added repository deskflow-tap (tap, priority 100). / Indexed 2 package(s)
+  mup repo list               → Type=tap State=ok
+  mup search deskflow         → deskflow 1.27.0、deskflow-dev 1.27.0.30
+  mup install deskflow -y     → 1 installed（~/Applications/Deskflow.app；warning: bundle version 1.27.0.0 与 manifest 1.27.0 不同，不阻断）
+  mup update                  → 2 packages indexed from 1 repository(s) (0 skipped)
+  mup remove deskflow -y      → 1 removed
+```
+
+### 9.3 限制
+
+1. 只支持 GitHub tap；不支持任意 git 主机。
+2. 每次 `update` 重新下载 tarball 并全量转换（无增量缓存）。
+3. 静态解析只覆盖常用 DSL 子集：`preflight`/`postflight`/`conflicts_with`/未识别 artifact 记入 Manifest 的 `unsupported`；`sha256 :no_check` 记为无校验值（安装警告）。
+4. `arch/OS 兼容版本回退`（应用停止发布 x86_64 时安装最后一个支持本机的版本）尚未实现，已列入 P2。

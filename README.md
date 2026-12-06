@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-**P0 已交付并验证**（v0.1.0），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。8 个核心命令 + `repo` 管理、Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试 19 文件 180 项全绿，端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
+**P0 已交付并验证**（v0.1.0），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。8 个核心命令 + `repo` 管理、Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试 24 文件 206 项全绿，端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
 
 ## 环境要求
 
@@ -65,6 +65,23 @@ mup remove -y ghostty
 ```
 
 > 说明：上面的 URL 就是官方源（`Melieahs/mup-packages` 数据仓库的 `source/`，当前 x86_64 + macOS 26，3,100+ 个可安装包（随上游每日同步变化））。`repo add <url>` 与 `mup update` 只同步 `index.json`（秒级完成）；单个包的 manifest 在首次 `show`/`install` 时按需拉取并缓存到 `~/.mup/repos/<name>/manifests/`。同步失败保留旧副本，`repo.json` 标记 state=error；http 明文 URL 会被拒绝（退出码 7）。
+>
+> 安装完成后 `mup` 会调用 Launch Services 注册应用；若应用 Info.plist 声明 `LSUIElement`/`LSBackgroundOnly`（菜单栏应用，例如 LocalSend），它按设计不会出现在启动台/「应用程序」，`mup` 会在安装输出里给出 note。`install` 的确认提示默认是 `[Y/n]`（回车即安装），`remove`/`purge` 仍保持 `[y/N]` 安全默认。
+
+### 第三方 Cask tap（无需 Homebrew）
+
+`mup` 可以直接消费 GitHub 上的 Homebrew tap：客户端下载仓库 tarball，静态解析 `Casks/**/*.rb`（不执行 Ruby、不调用 GitHub API），转换成 mup Manifest 后缓存到本地源，之后的 `install/show/update` 与普通源一致。
+
+```bash
+# owner/tap 会解析为 github.com/owner/homebrew-<tap>
+mup repo add deskflow/tap        # → deskflow-tap（kind=tap）
+mup update                       # 重新拉取并转换该 tap
+mup search deskflow
+mup install -y deskflow
+mup remove -y deskflow
+```
+
+也接受完整仓库地址：`mup repo add https://github.com/deskflow/homebrew-tap`。解析失败或网络失败会保留上次成功副本并把源标记为 `state=error`；无法静态转换的 DSL（preflight/postflight、未识别的 artifact 等）记录在 Manifest 的 `unsupported` 中。已知限制：只支持 GitHub tap、每次 `update` 全量重转（无增量）、带 SLA 许可协议的 dmg 会自动回答 `Y`（见 [docs/decisions.md](docs/decisions.md) D16）。
 
 ### 自己生成官方源（发布端）
 
@@ -96,13 +113,14 @@ node bin/mup-cask-convert.mjs --input cask.json --output ./converted --index
 | `version` | 打印 mup / Node / 数据目录版本 | `mup version` |
 | `help [cmd]` | 帮助 | `mup help install` |
 | `update [repo...]` | 同步已注册源的索引（读本地 index.json 合并） | `mup update` |
-| `install <pkg>...` | 安装（SHA-256 校验，zip/dmg） | `mup install hello-zip` |
+| `install <pkg>...` | 安装（提示默认回车即装 `[Y/n]`、SHA-256 校验，zip/dmg；完成后注册 Launch Services） | `mup install hello-zip` |
 | `remove <pkg>...` | 卸载（只删 .app 本体与记录） | `mup remove -y hello-zip` |
 | `list` | 列出已安装包（含 orphaned 检测） | `mup list` |
 | `show <pkg>` | 包详情（多源聚合） | `mup show hello-zip` |
 | `search [kw...]` | 关键词搜索（id/name/description） | `mup search hello` |
 | `repo add <name> <path>` | 注册本地 / file:// 源（自动同步索引） | `mup repo add demo ./demo-repo` |
 | `repo add <url> [--name n]` | 注册 https:// 原生源（名称可从 URL 派生） | `mup repo add https://example.org/source --name main` |
+| `repo add <owner>/<tap>` | 注册 GitHub Cask tap（客户端静态转换，`--name` 可覆盖自动名） | `mup repo add deskflow/tap` |
 | `repo list` | 列出源与同步状态 | `mup repo list` |
 | `repo remove <name>` | 移除源（保留已安装记录） | `mup repo remove demo` |
 
@@ -152,7 +170,7 @@ $MUP_ROOT/
 - `upgrade` / 版本比较 / `hold`/`unhold`（P1）
 - `purge` / `autoremove` / 用户数据清理（P2；`remove` 只删 .app 本体）
 - 签名/公证强制校验（仅记录到状态并在 `show` 标注 not checked (P2)）
-- 网络克隆 Tap 源（`deskflow/tap` 简写）、GUI 界面
+- GUI 界面（tap 简写已实现，见上）
 
 ## 文档阅读顺序
 
@@ -181,7 +199,7 @@ mup/
 ├── src/
 │   ├── cli/         # parser/registry/output/confirm + 9 命令适配
 │   ├── core/        # manifest 校验(V1–V12)/schema validator/config/state/lock/atomic/index
-│   ├── repo/        # source-index/http-source/sync/manage（file:// 与 https 源同步）
+│   ├── repo/        # source-index/http-source/sync/manage/tap（file://、https 与 GitHub tap 源同步）
 │   ├── converter/   # Cask JSON → Manifest 映射/变体选择/报告（converter 复用）
 │   ├── platform/    # download/dmg/zip/bundle/exec/fsx/proc（macOS 副作用封装）
 │   ├── types.ts     # 跨层类型
@@ -198,5 +216,5 @@ mup/
 - **P0（当前）**：manifest 校验 + 原生源读取 + `install`（dmg/zip → .app）+ `list/show/search/remove` + 状态与锁 + `repo` 管理 + https 下载。
 - **0.2（当前）**：HTTPS 软件源 + `mup-cask-convert`（独立 CLI）+ 官方源构建与 CI 模板。
 - **P1**：`upgrade` / 版本比较 / `list --upgradable` + `hold/unhold` + 版本探测 + 备份/回滚 + `clean/autoremove`。
-- **P2**：Tap 简写与网络克隆、`converter` 管理命令与 `contribute`、签名/Gatekeeper 强制校验、`purge`。
+- **P2**：`converter` 管理命令与 `contribute`、签名/Gatekeeper 强制校验、`purge`、arch/OS 兼容版本回退（安装最后一个支持本机的版本）。
 - **P3**：`doctor`、补全、man、CI 矩阵。

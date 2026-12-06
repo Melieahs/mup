@@ -145,7 +145,7 @@ export interface RepoMeta {
   schemaVersion: 1;
   name: string;
   path: string;
-  kind: 'native' | 'cask';
+  kind: 'native' | 'cask' | 'tap';
   priority: number;
   addedAt?: string;
   lastSyncedAt?: string;
@@ -193,7 +193,7 @@ export interface GlobalIndex {
 /** config.json repos[] entry. */
 export interface RepoConfig {
   name: string;
-  kind: 'native' | 'cask';
+  kind: 'native' | 'cask' | 'tap';
   /** absolute directory path or file:// URL (A8: P0 accepts local sources only) */
   path: string;
   /** default 100 */

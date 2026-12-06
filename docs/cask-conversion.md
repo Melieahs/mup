@@ -840,6 +840,18 @@ mup install firefox -y
 2. 【必须】每次提交后 source/ 必须自洽：index.json 里每个 manifest 都存在且通过校验；manifests 下每个文件都在 index.json 中出现（无孤儿）。
 3. 【必须】仓库公开，不得包含任何私有 token、证书或用户数据。
 
+### 6.11 第三方 GitHub Cask tap（客户端静态解析，2026-12-07 新增）
+
+官方全量源走「发布端转换 JSON」（§6），第三方 tap 则由客户端在本地转换（决策见 docs/decisions.md D16）：
+
+1. 【必须】`mup repo add <owner>/<tap>` 解析为 `https://github.com/<owner>/homebrew-<tap>`；`mup repo add https://github.com/<owner>/<repo>` 同样视为 tap。显式 `--path`/第二个位置参数仍按本地路径。
+2. 【必须】从 `https://codeload.github.com/<owner>/<repo>/tar.gz/refs/heads/<main|master>` 下载 tarball（先 `main` 后 `master`，不调用 GitHub API、不依赖 git）。解包后依次查找 `Casks/`、`casks/`、顶层子目录下的 `Casks/`。
+3. 【必须】对 `Casks/**/*.rb` 做静态解析（`src/converter/ruby.ts`）：支持 cask 头、`arch arm:/intel:`、`version`、多行 `sha256 arm:/intel:`、`url` 的 `#{version}`/`#{arch}` 插值、`name/desc/homepage`、`app`（含 `target:`）、`pkg`/`binary`/`manpage`/`*_completion` 等 artifact、`uninstall`、多行 `zap` 数组、`depends_on macos:`、`auto_updates`、`conflicts_with`/`caveats`/`preflight`/`postflight`/`livecheck`（记为 unsupported）、`on_arm`/`on_intel` 块按目标架构激活。**不执行 Ruby**，无法静态确定的值进入 `unsupported`。
+4. 【必须】解析产物复用 JSON 转换器（`mapCask`）的映射与变体规则（§3–§5），写入 `$MUP_ROOT/repos/<name>/` 的 native 布局（`index.json` + `manifests/<id>.json` + `repo.json`，`kind=tap`），此后安装路径与 native 源完全一致。
+5. 【必须】下载/解包/转换失败时保留上次成功的 `index.json` 与 `manifests/`，`repo.json` 标记 `state=error` 并记录原因；单个 cask 失败只记 `skipped`，不中断其他包。
+6. 【必须】`mup update` 与 `repo add` 都会重新拉取并转换 tap（无增量）；`repo list` 的 Type 列显示 `tap`。
+7. 【已知限制】只支持 GitHub（含 GitHub Enterprise 以外主机时按普通 https 源处理并失败）；`sha256 :no_check` 的包记为无校验值，安装时警告且禁止自动升级（P1）；带 SLA 的 dmg 由 `hdiutil` 自动回答 `Y`。
+
 ---
 
 ## 7 HTTPS 源客户端规格
@@ -1102,3 +1114,4 @@ mup-cask-convert [options]
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1.0 | 2026-12-06 | 首版：字段映射、artifact 映射、变体选择、官方源结构、HTTPS 客户端、转换器 CLI、7 样本覆盖矩阵、P0 最小改动、不做清单、待确认 |
+| v1.1 | 2026-12-07 | 新增 §6.11 第三方 GitHub Cask tap 的客户端静态解析（D16）：codeload tarball、`Casks/**/*.rb` 静态转换、native 布局缓存、失败保留旧副本 |

@@ -80,7 +80,7 @@ export async function runUpdate(ctx: CommandContext): Promise<CommandOutcome> {
   try {
     for (const repo of targets) {
       lines.push('Hit:1 ' + repo.name + ' ' + repo.path + ' (' + repo.kind + ')');
-      if (repo.kind !== 'native') {
+      if (repo.kind !== 'native' && repo.kind !== 'tap') {
         stderrLines.push(
           'warning: repository "' + repo.name + '" is a cask source; the cask converter is P2, skipping',
         );
@@ -123,7 +123,7 @@ export async function runUpdate(ctx: CommandContext): Promise<CommandOutcome> {
       reports.filter((report) => report.state === 'error').map((report) => report.name),
     );
     for (const repo of config.repos) {
-      if (repo.kind !== 'native') continue;
+      if (repo.kind !== 'native' && repo.kind !== 'tap') continue;
       if (targetNames.has(repo.name) && !failedNames.has(repo.name)) continue;
       const repoDir = path.join(rootPaths(root).reposDir, repo.name);
       if (!existsSync(path.join(repoDir, 'index.json'))) continue;
