@@ -19,6 +19,8 @@ import { acquireLock } from '../../core/lock.js';
 import { installPackage } from '../../platform/install.js';
 import { readGlobalIndex } from '../../repo/global-index.js';
 import { readSourceIndex, repoSourcePath } from '../../repo/source-index.js';
+import { isHttpsSource } from '../../repo/http-source.js';
+import { ensureRemoteManifest } from '../../repo/lazy-manifest.js';
 import { hostArch, hostOsVersion } from '../env.js';
 import { confirmAction } from '../confirm.js';
 import { hasOption, optionValue } from '../parser.js';
@@ -240,7 +242,18 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
       continue;
     }
 
-    const manifestPath = path.join(root, candidate.manifestPath);
+    let manifestPath = path.join(root, candidate.manifestPath);
+    if (!existsSync(manifestPath)) {
+      const configured = loadConfig(root).config.repos.find((repo) => repo.name === candidate.source);
+      if (configured !== undefined && isHttpsSource(configured.path)) {
+        try {
+          manifestPath = await ensureRemoteManifest(configured.path, id, manifestPath);
+        } catch (err) {
+          failed.push(fail(id, isMupError(err) ? err.code : EXIT.VERIFY, err instanceof Error ? err.message : String(err)));
+          continue;
+        }
+      }
+    }
     let manifest: Manifest;
     try {
       manifest = loadManifest(manifestPath, {

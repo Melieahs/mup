@@ -64,7 +64,7 @@ mup list && mup show ghostty
 mup remove -y ghostty
 ```
 
-> 说明：上述 `<https 源>` 为官方源地址；若官方源暂未上线，可用任一托管 mup index.json + manifests/ 的 https 目录，或按上一节用本地 file:// 源离线体验。`repo add <url>` 会立即拉取 index.json 与 manifests（失败保留旧副本，`repo.json` 标记 state=error）；http 明文 URL 会被拒绝（退出码 7）。
+> 说明：上面的 URL 就是官方源（`Melieahs/mup-packages` 数据仓库的 `source/`，当前 x86_64 + macOS 26，3181 个可安装包）。`repo add <url>` 与 `mup update` 只同步 `index.json`（秒级完成）；单个包的 manifest 在首次 `show`/`install` 时按需拉取并缓存到 `~/.mup/repos/<name>/manifests/`。同步失败保留旧副本，`repo.json` 标记 state=error；http 明文 URL 会被拒绝（退出码 7）。
 
 ### 自己生成官方源（发布端）
 
@@ -87,7 +87,7 @@ node bin/mup-cask-convert.mjs --input cask.json --output ./converted --index
 # 可选：--arch/--macos 选变体、--report <path>、--check 只校验不写盘、--now <ISO> 固定时间戳
 ```
 
-转换规则、变体选择与样本矩阵详见 [`docs/cask-conversion.md`](docs/cask-conversion.md)；GitHub Actions 定时同步工作流（只提交变化）见 [.github/workflows/sync-casks.yml](.github/workflows/sync-casks.yml)。
+转换规则、变体选择与样本矩阵详见 [`docs/cask-conversion.md`](docs/cask-conversion.md)；GitHub Actions 定时同步工作流（只提交变化）位于数据仓库 [Melieahs/mup-packages](https://github.com/Melieahs/mup-packages) 的 `.github/workflows/sync-casks.yml`（clone 公开的 mup 仓库取转换器，逐日运行）。
 
 ## P0 命令
 

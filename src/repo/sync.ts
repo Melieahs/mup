@@ -9,13 +9,13 @@
  * client sync); both branches share the same on-disk layout and validation.
  */
 
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Arch, RepoConfig, RepoIndex, RepoIndexEntry, RepoMeta } from '../types.js';
 import { atomicWriteFile, atomicWriteJson, ensureDir } from '../core/atomic.js';
 import { loadManifest } from '../core/manifest.js';
 import { rootPaths } from '../core/paths.js';
-import { fetchManifestTexts, fetchRepoIndex, isHttpsSource } from './http-source.js';
+import { fetchRepoIndex, isHttpsSource } from './http-source.js';
 import { readSourceIndex, repoSourcePath } from './source-index.js';
 
 export interface SyncOptions {
@@ -241,47 +241,13 @@ async function syncHttpsRepo(root: string, repo: RepoConfig, opts: SyncOptions):
 
   const index = fetched.index as RepoIndex;
   ensureDir(manifestsDir);
-  const fetchedManifests = await fetchManifestTexts(repo.path, index.packages, {
-    timeoutMs: opts.httpTimeoutMs,
-    concurrency: opts.httpConcurrency,
-  });
-  const skipped: string[] = [...fetchedManifests.skipped];
-  const successful: RepoIndexEntry[] = [];
-  const keepIds = new Set<string>();
-
-  for (const entry of index.packages) {
-    const text = fetchedManifests.texts.get(entry.id);
-    if (text === undefined) continue;
-    const destination = path.join(manifestsDir, entry.id + '.json');
-    const temporary = path.join(
-      manifestsDir,
-      '.tmp-' + entry.id + '-' + String(process.pid) + '-' + Math.random().toString(36).slice(2) + '.json',
-    );
-    try {
-      writeFileSync(temporary, text, { mode: 0o644 });
-      // Same rules as a local source. expectedId makes the temporary file
-      // name irrelevant to V3; the rename below publishes the manifest.
-      loadManifest(temporary, {
-        expectedId: entry.id,
-        home: opts.home,
-        hostArch: opts.hostArch,
-        osVersion: opts.osVersion,
-        allowInsecureArtifacts: true,
-      });
-      renameSync(temporary, destination);
-      successful.push(entry);
-      keepIds.add(entry.id);
-    } catch (err) {
-      try {
-        unlinkSync(temporary);
-      } catch {
-        /* the temporary file may already be gone */
-      }
-      skipped.push((err as Error).message);
-    }
-  }
-
-  pruneManifests(manifestsDir, keepIds);
+  // P0 large official source: sync only the index. Manifest downloads and the
+  // V1-V12 check happen on first use (ensureRemoteManifest), so update stays
+  // fast for sources with thousands of manifests. Cached manifests from a
+  // previous version are dropped to avoid serving stale content.
+  pruneManifests(manifestsDir, new Set());
+  const successful: RepoIndexEntry[] = [...index.packages];
+  const skipped: string[] = [];
   atomicWriteJson(path.join(repoDir, 'index.json'), { schemaVersion: 1, packages: successful });
 
   const meta: RepoMeta = {

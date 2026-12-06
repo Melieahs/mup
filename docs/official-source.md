@@ -18,7 +18,7 @@ actually changed.
 mup-packages/
 +-- .github/
 |   +-- workflows/
-|       +-- sync-casks.yml        # copied from mup/.github/workflows/sync-casks.yml
+|       +-- sync-casks.yml        # daily sync job (clones the public mup toolchain)
 +-- source/
     +-- manifests/
     |   +-- <id>.json             # one mup Manifest per converted cask (native V1-V12)
@@ -71,7 +71,8 @@ sh
 # Register the official source (HTTPS, sha256-verified artifacts):
 mup repo add https://raw.githubusercontent.com/Melieahs/mup-packages/main/source
 
-# Fetch the index and cached manifests (conditional requests, offline cache kept on failure):
+# Fetch the source index only (conditional requests; manifests are fetched
+# lazily on first show/install and cached under repos/<name>/manifests/):
 mup update
 
 # Query:
@@ -85,6 +86,11 @@ Notes:
 - One target (`arch` + `macos`) per source directory. A client on Apple
   silicon adds an `arm64` source directory registered the same way once
   generated (`source-arm64/`, not part of the P0 pipeline).
+- The index of the official source lists thousands of packages, so the client
+  syncs only index.json: a package manifest is downloaded on first use and
+  cached, which keeps `repo add`/`mup update` fast. A manifest that cannot be
+  fetched or validated fails only that package (exit code 4 or 1), never the
+  whole source.
 - Artifact downloads go through the manifest `download` URL with SHA-256
   verification enforced by the client (docs/p0-requirements.md 3.x).
 - `upstream.json` / `conversion-report.json` are for humans and CI

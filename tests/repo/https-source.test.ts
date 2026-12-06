@@ -18,9 +18,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EXIT, MupError } from '../../src/core/errors.js';
 import { loadConfig } from '../../src/core/config.js';
 import { rootPaths } from '../../src/core/paths.js';
-import { deriveRepoName, fetchRepoIndex, normalizeRepoUrl, parseRepoIndex } from '../../src/repo/http-source.js';
+import { deriveRepoName, fetchManifestTexts, fetchRepoIndex, normalizeRepoUrl, parseRepoIndex } from '../../src/repo/http-source.js';
 import { normalizeRepoSourcePath, repoAdd, repoList } from '../../src/repo/manage.js';
 import { syncRepo } from '../../src/repo/sync.js';
+import { ensureRemoteManifest } from '../../src/repo/lazy-manifest.js';
 import { PROJECT_ROOT, cliSandbox, runMup } from '../cli/helpers.js';
 
 interface TestServer {
@@ -240,8 +241,14 @@ describe('https sync', () => {
       expect(first.skipped).toEqual([]);
       const repoDir = path.join(rootPaths(root).reposDir, 'mup-packages');
       expect(existsSync(path.join(repoDir, 'index.json'))).toBe(true);
-      expect(existsSync(path.join(repoDir, 'manifests', 'fixture-a.json'))).toBe(true);
-      expect(existsSync(path.join(repoDir, 'manifests', 'fixture-b.json'))).toBe(true);
+      // P0 large-source behavior: update syncs only the index. A full manifest
+      // pull would be thousands of requests for the official source, so each
+      // manifest is fetched on first use instead.
+      expect(existsSync(path.join(repoDir, 'manifests', 'fixture-a.json'))).toBe(false);
+      const repoIndex = JSON.parse(readFileSync(path.join(repoDir, 'index.json'), 'utf8')) as {
+        packages: { id: string }[];
+      };
+      expect(repoIndex.packages.map((entry) => entry.id)).toEqual(['fixture-a', 'fixture-b']);
 
       const listed = repoList(root).repos;
       expect(listed[0].state).toBe('ok');
@@ -251,12 +258,16 @@ describe('https sync', () => {
       expect(second.notModified).toBe(true);
       expect(second.packages).toBe(2);
       expect(second.meta.state).toBe('ok');
+
+      const cached = await ensureRemoteManifest(url, 'fixture-a', path.join(repoDir, 'manifests', 'fixture-a.json'));
+      expect(existsSync(cached)).toBe(true);
+      expect((JSON.parse(readFileSync(cached, 'utf8')) as { id?: string }).id).toBe('fixture-a');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  it('skips only the manifest that cannot be fetched', async () => {
+  it('keeps a missing manifest in the index and fails its lazy fetch', async () => {
     const sourceRoot = mkdtempSync(path.join(tmpdir(), 'mup-https-partial-'));
     const sourceDir = path.join(sourceRoot, 'source');
     writeSource(sourceDir, ['only-a']);
@@ -274,11 +285,15 @@ describe('https sync', () => {
         priority: 100,
         enabled: true,
       });
+      // update no longer validates every manifest; the index entry is kept and
+      // the failure surfaces when the manifest is actually needed.
       expect(result.meta.state).toBe('ok');
-      expect(result.packages).toBe(1);
-      expect(result.skipped).toHaveLength(1);
-      expect(result.skipped[0]).toContain('missing');
-      expect(result.skipped[0]).toContain('404');
+      expect(result.packages).toBe(2);
+      expect(result.skipped).toEqual([]);
+      const cached = path.join(rootPaths(root).reposDir, 'partial', 'manifests', 'missing.json');
+      await expect(ensureRemoteManifest(server.baseUrl + '/source', 'missing', cached)).rejects.toMatchObject({
+        code: EXIT.VERIFY,
+      });
     } finally {
       await server.close();
       rmSync(root, { recursive: true, force: true });
@@ -344,21 +359,14 @@ describe('https sync', () => {
       const isIndex = (req.url ?? '').endsWith('/index.json');
       setTimeout(() => serve(req, res), isIndex ? 0 : 40);
     });
-    const root = tempRoot();
     try {
-      const result = await syncRepo(root, {
-        name: 'concurrency',
-        kind: 'native',
-        path: slow.baseUrl + '/source',
-        priority: 100,
-        enabled: true,
-      });
-      expect(result.packages).toBe(8);
+      const entries = ids.map((id) => ({ id, name: id, version: '1.0.0', manifest: 'manifests/' + id + '.json' }));
+      const fetched = await fetchManifestTexts(slow.baseUrl + '/source', entries, { concurrency: 4 });
+      expect(fetched.texts.size).toBe(8);
       expect(slow.maxInFlight).toBeGreaterThanOrEqual(2);
       expect(slow.maxInFlight).toBeLessThanOrEqual(4);
     } finally {
       await slow.close();
-      rmSync(root, { recursive: true, force: true });
       rmSync(sourceRoot, { recursive: true, force: true });
     }
   });

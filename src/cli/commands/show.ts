@@ -13,6 +13,8 @@ import { getInstalled, loadState } from '../../core/state.js';
 import { loadManifest } from '../../core/manifest.js';
 import { readGlobalIndex, readRepoIndexes } from '../../repo/global-index.js';
 import { readSourceIndex } from '../../repo/source-index.js';
+import { isHttpsSource } from '../../repo/http-source.js';
+import { ensureRemoteManifest } from '../../repo/lazy-manifest.js';
 import { optionValue } from '../parser.js';
 import type { CommandContext, CommandOutcome } from '../types.js';
 
@@ -95,7 +97,7 @@ function installTarget(manifest: Manifest): string | null {
   return withExt;
 }
 
-export function runShow(ctx: CommandContext): CommandOutcome {
+export async function runShow(ctx: CommandContext): Promise<CommandOutcome> {
   const id = ctx.args.positionals[0];
   const root = ctx.root;
   const repoFilter = optionValue(ctx.args, 'repo');
@@ -110,11 +112,22 @@ export function runShow(ctx: CommandContext): CommandOutcome {
   }
 
   let manifest: Manifest | null = null;
-  const manifestPath = entry !== null
+  let manifestPath = entry !== null
     ? path.join(root, entry.manifestPath)
     : record !== undefined
       ? path.join(rootPaths(root).reposDir, record.source, 'manifests', id + '.json')
       : '';
+  if (manifestPath !== '' && !existsSync(manifestPath)) {
+    const sourceName = entry !== null ? entry.source : record?.source;
+    const configured = loadConfig(root).config.repos.find((repo) => repo.name === sourceName);
+    if (configured !== undefined && isHttpsSource(configured.path)) {
+      try {
+        manifestPath = await ensureRemoteManifest(configured.path, id, manifestPath);
+      } catch {
+        /* keep the index-only view when the manifest cannot be fetched */
+      }
+    }
+  }
   if (manifestPath !== '' && existsSync(manifestPath)) {
     try {
       manifest = loadManifest(manifestPath, { expectedId: id, home: homeDir() });
