@@ -17,14 +17,20 @@ import { getInstalled, loadState } from '../../core/state.js';
 import { loadManifest } from '../../core/manifest.js';
 import { acquireLock } from '../../core/lock.js';
 import { installPackage } from '../../platform/install.js';
+import { registerApplication } from '../../platform/register.js';
 import { readGlobalIndex } from '../../repo/global-index.js';
 import { readSourceIndex, repoSourcePath } from '../../repo/source-index.js';
 import { isHttpsSource } from '../../repo/http-source.js';
 import { ensureRemoteManifest } from '../../repo/lazy-manifest.js';
 import { hostArch, hostOsVersion } from '../env.js';
 import { confirmAction } from '../confirm.js';
+import { createProgressReporter } from '../progress.js';
 import { hasOption, optionValue } from '../parser.js';
 import type { CommandContext, CommandOutcome } from '../types.js';
+
+function shellQuote(value: string): string {
+  return "'" + value.replace(/'/g, "'\\''") + "'";
+}
 
 interface Candidate {
   id: string;
@@ -325,6 +331,7 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
     json: ctx.json,
     question:
       'The following packages will be installed: ' + plans.map((p) => p.id + ' (' + p.version + ')').join(', '),
+    defaultYes: true,
   });
   if (!proceed) {
     throw new MupError(EXIT.CANCELLED, 'Aborted.', {
@@ -335,6 +342,12 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
   const lock = acquireLock('install', root);
   try {
     for (const plan of plans) {
+      const progress = createProgressReporter({
+        id: plan.id,
+        enabled: Boolean(process.stderr.isTTY) && !ctx.json && !ctx.quiet,
+        stream: process.stderr,
+      });
+      lines.push('Setting up ' + plan.id + ' (' + plan.version + ')...');
       try {
         const outcome = await installPackage({
           id: plan.id,
@@ -348,11 +361,30 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
           home,
           root,
           force: false,
+          onProgress: (event) => progress.event(event),
         });
+        progress.finish();
         installed.push(plan.id);
-        lines.push('Setting up ' + plan.id + ' (' + plan.version + ')...');
+        const registration = registerApplication(outcome.path);
+        if (registration.menuBarOnly) {
+          stderrLines.push(
+            'note: ' +
+              plan.id +
+              ' is a menu-bar app (LSUIElement); it has no Dock or Launchpad icon. Open it from the menu bar or run: open ' +
+              shellQuote(outcome.path),
+          );
+        } else if (!registration.registered) {
+          stderrLines.push(
+            'warning: could not register ' +
+              plan.id +
+              ' with Launch Services; open ' +
+              shellQuote(outcome.path) +
+              ' once to refresh',
+          );
+        }
         for (const warning of outcome.warnings) stderrLines.push('warning: ' + warning);
       } catch (err) {
+        progress.finish();
         if (isMupError(err)) failed.push(fail(plan.id, err.code, err.message));
         else failed.push(fail(plan.id, EXIT.RUNTIME, (err as Error).message));
       }

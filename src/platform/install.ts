@@ -27,6 +27,13 @@ export interface InstallPlanSummary {
   stateFile: string;
 }
 
+export type InstallProgress =
+  | { phase: 'download'; received: number; total?: number }
+  | { phase: 'verify' }
+  | { phase: 'unpack' }
+  | { phase: 'copy' }
+  | { phase: 'signature' };
+
 export interface InstallRequest {
   id: string;
   version: string;
@@ -49,6 +56,8 @@ export interface InstallRequest {
   dryRun?: boolean;
   /** overwrite an existing target and suppress the unsigned warning */
   force?: boolean;
+  /** Progress sink: bytes while downloading, stage changes while installing. */
+  onProgress?: (event: InstallProgress) => void;
 }
 
 export interface InstallOutcome {
@@ -184,7 +193,13 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
   let copied = false;
   let keepCache = false;
   try {
-    await acquireArtifact(req.artifact.url, cacheFile, { id: req.id });
+    await acquireArtifact(req.artifact.url, cacheFile, {
+      id: req.id,
+      ...(req.onProgress !== undefined
+        ? { onProgress: (progress: { received: number; total?: number }) => req.onProgress?.({ phase: 'download', ...progress }) }
+        : {}),
+    });
+    req.onProgress?.({ phase: 'verify' });
     let actualSha: string;
     try {
       actualSha = await verifySha256(cacheFile, req.artifact.sha256, { id: req.id });
@@ -195,8 +210,10 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
     if (!req.artifact.sha256) {
       warnings.push(req.id + ' has no sha256; installed without verification');
     }
+    req.onProgress?.({ phase: 'unpack' });
     const unpacked = unpackArtifact(req.artifact, cacheFile, workDir);
     for (const warning of unpacked.warnings) warnings.push(warning);
+    req.onProgress?.({ phase: 'copy' });
     copyApp(unpacked.appPath, req.targetPath);
     copied = true;
     const info = readBundleInfo(req.targetPath);
@@ -209,6 +226,7 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
     if (info.version !== req.version) {
       warnings.push(req.id + ' bundle version ' + info.version + ' does not match manifest version ' + req.version);
     }
+    req.onProgress?.({ phase: 'signature' });
     const signature = checkSignature(req.targetPath);
     if (signature.codesign === 'fail' && !req.force) {
       warnings.push(req.id + ' is not signed or its signature is invalid; installed anyway (P0 records signatures without blocking, A10)');

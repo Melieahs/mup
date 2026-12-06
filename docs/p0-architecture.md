@@ -108,10 +108,11 @@
 |------|------|---------|---------|
 | platform/exec.ts | 子进程统一封装：spawnSync + timeoutMs + stdout/stderr 捕获 + 超时返回结构化失败；-vv 时把完整命令行写 stderr（cli-spec §1.2） | `runCmd(name, args, opts)` | ~60 |
 | platform/fsx.ts | 文件操作封装：sha256File（node:crypto 流式）、copyApp（fs.cpSync recursive）、rmRf、ensureDir、isWritable（access W_OK）、topLevelApps（install.dir 顶层 *.app 扫描，不递归）、dirIsNonEmpty、copyFileToCache | `sha256File()`、`copyApp()`、`topLevelApps()` … | ~120 |
-| platform/download.ts | https artifact 下载（A9）：内置 fetch 流式写入 cache 临时文件→SHA-256 校验→rename 到 `cache/<id>-<version>.<ext>`；http 明文→MupError(7)；非 2xx/超时/中断→MupError(4)；file:// 走本地复制（fsx）；进度：TTY 每 10% 一行，非 TTY 静默（cli-spec §3，P0 最简实现） | `fetchArtifact(url, destTmp): Promise<void>` | ~110 |
+| platform/download.ts | https artifact 下载（A9）：内置 fetch 流式写入 cache 临时文件→SHA-256 校验→rename 到 `cache/<id>-<version>.<ext>`；http 明文→MupError(7)；非 2xx/超时/中断→MupError(4)；file:// 走本地复制（fsx）；进度：TTY 单行 `\r` 刷新（下载中显示字节/百分比/速度，结束一行摘要），非 TTY/--json/-q 静默 | `fetchArtifact(url, destTmp): Promise<void>` | ~110 |
 | platform/unpack.ts | 解包：zip→`ditto -x -k <archive> <tmpdir>`；dmg→`hdiutil attach -nobrowse -readonly -mountpoint <mnt>`→顶层唯一 *.app→ditto 复制→`hdiutil detach`（复制失败也要 detach，detach 失败重试 `-force` 一次）；挂载/解包失败→MupError(4) | `unpackDmg()`、`unpackZip()`、`findAppIn(dir)` | ~130 |
 | platform/proc.ts | 平台与进程：darwin 检测（MUP_FORCE_PLATFORM 仅影响此检查，NF1/B17）；appIsRunning（`pgrep -f <path>/Contents/MacOS/`）；readInfoPlist（`plutil -extract CFBundleShortVersionString raw -o - <plist>`） | `detectPlatform()`、`appIsRunning()`、`readBundleVersion()` | ~80 |
 | platform/verify.ts | 签名/公证**信息性校验**（A10）：`codesign -dv <app>` 与 `spctl -a -vv <app>`，成功/失败均不阻断，结果对象交给 installer 写入 installed.json；命令缺失或异常→ `skipped` | `checkSignature(appPath): SignatureInfo` | ~60 |
+| platform/register.ts | 安装后用 `lsregister -f` 注册 Launch Services，并读取 Info.plist 的 LSUIElement/LSBackgroundOnly 判断应用是否为菜单栏/后台应用（不显示 Dock/启动台图标），never throws | `registerApplication(appPath): RegistrationResult` | ~30 |
 
 ### 2.6 顶层文件
 
@@ -541,7 +542,7 @@ process.on('exit') 钩子尽力同步清理（SIGKILL 场景靠陈旧锁清理�
 | R5 | esbuild 打包 JSON schema 与 vitest 直读 TS 的行为差异 | 两处都走同一 schema 文件；CI 中先 build 再跑全部测试（保证 dist 是被测对象） |
 | R6 | `~/` 展开与 $HOME 环境注入（测试隔离 HOME）导致的边界 | paths.ts 统一用 process.env.HOME 而非 os.homedir()（保证测试隔离生效），单测覆盖 HOME 指向临时目录的场景 |
 | R7 | https 本地测试服务的证书/TLS 复杂度 | 自签证书 + 测试进程内 NODE_TLS_REJECT_UNAUTHORIZED=0（仅测试）；生产代码不读取该变量并加单测断言（grep dist 无该串） |
-| R8 | https 下载的网络边界（超时、重定向、大文件内存占用） | fetch 流式写盘（不整包入内存）；固定超时（默认 60s，P0 不暴露配置）；重定向跟随由 fetch 默认行为决定并计入验收；下载失败统一 4，不做自动重试（P0 最小面） |
+| R8 | https 下载的网络边界（超时、重定向、大文件内存占用） | fetch 流式写盘（不整包入内存）；连接与空闲超时默认 600s（10 分钟，可用 timeoutMs 覆盖；大文件不受总时长限制）；重定向手动逐跳校验（≤5，https 不得降级 http）；下载失败统一 4，不做自动重试（P0 最小面） |
 | R9 | repo add 写 config.json 与用户手改 config 的并发/冲突 | 持锁 + 原子写 + 保留未知字段；加载失败（坏 JSON）在 repo 写命令直接 1，不静默重建 |
 | R10 | 裁决与 p0-requirements.md 正文尚不一致（N5/N16、§1 S 表、§3.2、§5.4、§7 用例）导致的实现口径分裂 | 以本文件 §10 的裁决记录为编码期唯一口径；提请 requirements-analyst 修订需求文档（见 §10），QA 用例按修订后口径执行 |
 

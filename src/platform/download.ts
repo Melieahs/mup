@@ -1,18 +1,27 @@
-import { createWriteStream, statSync, unlinkSync } from 'node:fs';
+import { createReadStream, createWriteStream, statSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { EXIT, MupError } from '../core/errors.js';
 import { copyFile, sha256File } from './fsx.js';
 
-/** Fixed P0 download timeout (architecture R8: not configurable in P0). */
-export const DOWNLOAD_TIMEOUT_MS = 60_000;
+/** Connection timeout, and maximum gap between body chunks: 10 minutes. */
+export const DOWNLOAD_TIMEOUT_MS = 600_000;
+
+export interface DownloadProgress {
+  /** bytes written to disk so far */
+  received: number;
+  /** total size from content-length / file size, when known */
+  total?: number;
+}
 
 export interface AcquireOptions {
   id?: string;
   timeoutMs?: number;
   /** file:// source root is validated by the caller (V6); this only copies. */
   expectedSha256?: string;
+  /** Called while bytes are written; throttling is the caller's job. */
+  onProgress?: (progress: DownloadProgress) => void;
 }
 
 function artifactLabel(url: string, id?: string): string {
@@ -56,7 +65,36 @@ export async function acquireArtifact(url: string, destPath: string, opts: Acqui
         reason: 'the artifact URL contains a malformed percent escape: ' + url,
       });
     }
-    copyFile(sourcePath, destPath);
+    if (opts.onProgress === undefined) {
+      copyFile(sourcePath, destPath);
+      return destPath;
+    }
+    // Progress-aware copy: stream the local file so bulk downloads from a
+    // file:// source report the same way https does.
+    let total: number | undefined;
+    try {
+      total = statSync(sourcePath).size;
+    } catch {
+      total = undefined;
+    }
+    let received = 0;
+    const counter = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        received += chunk.length;
+        opts.onProgress?.({ received, ...(total !== undefined ? { total } : {}) });
+        callback(null, chunk);
+      },
+    });
+    try {
+      await pipeline(createReadStream(sourcePath), counter, createWriteStream(destPath, { mode: 0o600 }));
+    } catch (err) {
+      try {
+        unlinkSync(destPath);
+      } catch {
+        /* best effort cleanup of a partial copy */
+      }
+      throw err;
+    }
     return destPath;
   }
   if (parsed.protocol === 'http:') {
@@ -83,24 +121,35 @@ export const MAX_REDIRECTS = 5;
  * an https URL must never be downgraded to http (fetch 'follow' would do that
  * silently). Redirect chains are capped at MAX_REDIRECTS.
  */
-async function fetchWithHttpsRedirects(start: URL, timeoutMs: number, label: string): Promise<Response> {
+interface FetchResult {
+  response: Response;
+  /** aborts the body; the caller owns the idle watchdog */
+  controller: AbortController;
+}
+
+async function fetchWithHttpsRedirects(start: URL, timeoutMs: number, label: string): Promise<FetchResult> {
   let current = start;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response: Response;
     try {
-      response = await fetch(current, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+      response = await fetch(current, { redirect: 'manual', signal: controller.signal });
     } catch (err) {
       const name = (err as Error).name;
-      if (name === 'TimeoutError' || name === 'AbortError') {
+      if (controller.signal.aborted || name === 'TimeoutError' || name === 'AbortError') {
         throw new MupError(EXIT.VERIFY, 'download failed for ' + label + ': timeout after ' + String(timeoutMs) + 'ms', {
           reason: 'the server did not respond in time',
+          hint: 'check your network connection and retry',
         });
       }
       throw new MupError(EXIT.VERIFY, 'download failed for ' + label + ': ' + (err as Error).message, {
         reason: 'network error while fetching ' + current.toString(),
       });
+    } finally {
+      clearTimeout(timer);
     }
-    if (response.status < 300 || response.status >= 400) return response;
+    if (response.status < 300 || response.status >= 400) return { response, controller };
     const location = response.headers.get('location');
     try {
       await response.body?.cancel();
@@ -133,7 +182,7 @@ async function fetchWithHttpsRedirects(start: URL, timeoutMs: number, label: str
 async function downloadHttps(url: URL, destPath: string, opts: AcquireOptions): Promise<void> {
   const label = artifactLabel(url.toString(), opts.id);
   const timeoutMs = opts.timeoutMs ?? DOWNLOAD_TIMEOUT_MS;
-  const response = await fetchWithHttpsRedirects(url, timeoutMs, label);
+  const { response, controller } = await fetchWithHttpsRedirects(url, timeoutMs, label);
   if (!response.ok) {
     throw new MupError(EXIT.VERIFY, 'download failed for ' + label + ': HTTP ' + String(response.status), {
       reason: 'the server returned ' + String(response.status) + ' ' + response.statusText,
@@ -143,17 +192,50 @@ async function downloadHttps(url: URL, destPath: string, opts: AcquireOptions): 
   if (!response.body) {
     throw new MupError(EXIT.VERIFY, 'download failed for ' + label + ': empty response body');
   }
+  const lengthHeader = response.headers.get('content-length');
+  const total =
+    lengthHeader !== null && /^\d+$/.test(lengthHeader) ? Number.parseInt(lengthHeader, 10) : undefined;
+  let received = 0;
+  // Large artifacts (WeChat is ~500 MB) may take minutes; the transfer is
+  // bounded by inactivity, not by total duration, so a slow but steady
+  // download is allowed to finish while a stalled socket still fails.
+  let idleTimer: NodeJS.Timeout | undefined;
+  const armIdle = (): void => {
+    if (idleTimer !== undefined) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => controller.abort(), timeoutMs);
+  };
+  armIdle();
+  const counter = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      armIdle();
+      received += chunk.length;
+      opts.onProgress?.({ received, ...(total !== undefined ? { total } : {}) });
+      callback(null, chunk);
+    },
+  });
   try {
-    await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(destPath, { mode: 0o600 }));
+    await pipeline(
+      Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]),
+      counter,
+      createWriteStream(destPath, { mode: 0o600 }),
+    );
   } catch (err) {
     try {
       unlinkSync(destPath);
     } catch {
       /* best effort cleanup of a partial download */
     }
+    if (controller.signal.aborted) {
+      throw new MupError(EXIT.VERIFY, 'download failed for ' + label + ': no data for ' + String(Math.round(timeoutMs / 1000)) + 's', {
+        reason: 'the connection stalled before the artifact finished downloading',
+        hint: 'check your network connection and retry; the partial download was discarded',
+      });
+    }
     throw new MupError(EXIT.VERIFY, 'download failed for ' + label + ': ' + (err as Error).message, {
       reason: 'the response was interrupted while writing to disk',
     });
+  } finally {
+    clearTimeout(idleTimer);
   }
   const size = statSync(destPath).size;
   if (size === 0) {

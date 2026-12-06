@@ -4,7 +4,8 @@
  * verification; production download code verifies normally.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,45 @@ const previousTls = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
 const boxes: Sandbox[] = [];
 const scratchDirs: string[] = [];
 let server: HttpsServerHandle;
+let slowPort = 0;
+let closeSlow: () => Promise<void> = async () => undefined;
+
+/** /slow streams one byte every 150ms; /stall sends one byte and holds the socket. */
+async function startSlowServer(): Promise<void> {
+  const cert = readFileSync(fileURLToPath(new URL('../fixtures/https/cert.pem', import.meta.url)));
+  const key = readFileSync(fileURLToPath(new URL('../fixtures/https/key.pem', import.meta.url)));
+  const slow = createServer({ cert, key }, (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': '10' });
+    if (req.url === '/slow') {
+      let sent = 0;
+      const timer = setInterval(() => {
+        if (sent >= 10) {
+          clearInterval(timer);
+          res.end();
+          return;
+        }
+        sent += 1;
+        res.write('x');
+      }, 150);
+      req.on('close', () => clearInterval(timer));
+      return;
+    }
+    res.write('x'); // /stall: never finishes on its own
+  });
+  await new Promise<void>((resolve, reject) => {
+    slow.once('error', reject);
+    slow.listen(0, '127.0.0.1', () => {
+      const address = slow.address();
+      if (address !== null && typeof address === 'object') slowPort = address.port;
+      resolve();
+    });
+  });
+  closeSlow = () =>
+    new Promise<void>((resolve) => {
+      slow.closeAllConnections();
+      slow.close(() => resolve());
+    });
+}
 
 function scratch(): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'mup-https-'));
@@ -51,12 +91,14 @@ beforeAll(async () => {
   // Test process only: the harness certificate is self-signed.
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
   server = await startHttpsServer({ root: NATIVE_BASIC, port: 0 });
+  await startSlowServer();
 });
 
 afterAll(async () => {
   if (previousTls === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
   else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previousTls;
   await server.close();
+  await closeSlow();
 });
 
 afterEach(() => {
@@ -102,6 +144,28 @@ describe('https artifacts (F9)', () => {
     expect(err).toBeInstanceOf(MupError);
     expect(codeOf(err)).toBe(7);
     expect((err as MupError).message).toContain('insecure redirect');
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  it('allows a slow but steady download to outlast the timeout window', async () => {
+    const dest = path.join(scratch(), 'slow.bin');
+    const started = Date.now();
+    await acquireArtifact('https://127.0.0.1:' + String(slowPort) + '/slow', dest, { id: 'slow', timeoutMs: 500 });
+    expect(existsSync(dest)).toBe(true);
+    expect(statSync(dest).size).toBe(10);
+    // Total transfer (~1.5s) deliberately exceeds timeoutMs=500: only gaps count.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1200);
+  });
+
+  it('fails with code 4 when the body stalls (idle timeout)', async () => {
+    const dest = path.join(scratch(), 'stall.bin');
+    const err = await acquireArtifact('https://127.0.0.1:' + String(slowPort) + '/stall', dest, {
+      id: 'stall',
+      timeoutMs: 400,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MupError);
+    expect(codeOf(err)).toBe(4);
+    expect((err as MupError).message).toContain('no data for');
     expect(existsSync(dest)).toBe(false);
   });
 
