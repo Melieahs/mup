@@ -716,3 +716,4 @@ node dist/index.js repo add file:///tmp/t22/source
 | --- | --- | --- |
 | v1.0 | 2026-12-06 | t20 独立验收首次交付：A–E 五组实测、F1–F4 findings、未实测清单与复现命令 |
 | v1.1 | 2026-12-07 | F1/F2 修复回归（§12）：A3 target 断言、C3 真实安装路径/大小/SHA、C5 remove 残留、F3 复核、新 F5；F1/F2 状态更新为已修复 |
+| v1.2 | 2026-12-07 | 官方源上线：index-only 同步 + manifest 懒加载（3181 包 repo add 秒级）、CI 工作流迁移至 mup-packages、隔离环境 HTTPS 源 install ghostty 实测通过（captain 记录，见 release notes §8） |
