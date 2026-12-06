@@ -1,0 +1,77 @@
+# Official Cask source sync (docs/official-source.md).
+#
+# Template for the Melieahs/mup-packages data repository: copy this file to
+# mup-packages/.github/workflows/sync-casks.yml. The mup repository itself
+# holds no cask data; this job fetches the Homebrew Cask JSON API, converts it
+# with the pinned mup toolchain and commits only what actually changed.
+
+name: sync-casks
+
+on:
+  schedule:
+    # Daily at 03:30 UTC.
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout mup-packages
+        uses: actions/checkout@v4
+
+      - name: Clone mup toolchain
+        run: git clone --depth 1 https://github.com/Melieahs/mup /tmp/mup
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build mup toolchain
+        working-directory: /tmp/mup
+        run: |
+          npm ci
+          npm run build
+
+      - name: Generate official source
+        # Any non-zero exit (network failure, empty source, batch failure)
+        # fails the job; nothing is committed on failure.
+        run: node /tmp/mup/scripts/build-source.mjs --casks --output source --arch x86_64 --macos 26
+
+      - name: Commit and push changed source files only
+        run: |
+          CHANGED=$(git status --porcelain source)
+          if [ -z "$CHANGED" ]; then
+            echo "No changes in source/ - nothing to commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          UPSTREAM="$PWD/source/upstream.json"
+          {
+            echo "sync: regenerate official source from cask.json"
+            echo ""
+            node -e "const u=require(process.argv[1]); console.log('fetchedAt: '+u.fetchedAt); const c=u.counts; console.log('counts: total='+c.total+' ok='+c.ok+' skipped='+c.skipped+' failed='+c.failed+' unsupported='+c.unsupported);" "$UPSTREAM"
+            echo ""
+            echo "Changed files:"
+            echo '```'
+            echo "$CHANGED"
+            echo '```'
+          } > /tmp/commit-msg.txt
+          git config user.name "mup-sync-bot"
+          git config user.email "mup-sync-bot@users.noreply.github.com"
+          git add source
+          git commit -F /tmp/commit-msg.txt
+          git push
+
+      - name: Write step summary
+        if: success()
+        run: |
+          {
+            echo "## sync-casks"
+            echo ""
+            node -e "const u=require(process.argv[1]); console.log('- fetchedAt: '+u.fetchedAt); const c=u.counts; console.log('- counts: total='+c.total+' ok='+c.ok+' skipped='+c.skipped+' failed='+c.failed+' unsupported='+c.unsupported);" "$PWD/source/upstream.json"
+          } >> "$GITHUB_STEP_SUMMARY"

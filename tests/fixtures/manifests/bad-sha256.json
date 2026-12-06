@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "bad-sha256",
+  "name": "Bad Sha",
+  "version": "1.0.0",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "https://example.com/bad-sha.zip",
+      "sha256": "ABC123",
+      "bundleName": "Bad Sha.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications"
+      }
+    }
+  ]
+}

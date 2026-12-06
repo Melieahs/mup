@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "unsafe-paths",
+  "name": "Unsafe Paths",
+  "version": "1.0.0",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "https://example.com/unsafe.zip",
+      "bundleName": "Unsafe Paths.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications"
+      }
+    }
+  ],
+  "purge": {
+    "paths": [
+      "/System/Library/Foo",
+      "~/Library/../../etc/passwd",
+      "/"
+    ]
+  }
+}

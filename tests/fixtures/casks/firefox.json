@@ -1,0 +1,81 @@
+{
+  "token": "firefox",
+  "full_token": "firefox",
+  "tap": "homebrew/cask",
+  "name": [
+    "Mozilla Firefox"
+  ],
+  "desc": "Web browser",
+  "homepage": "https://www.mozilla.org/firefox/",
+  "url": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/161.0.1/mac/en-US/Firefox%20161.0.1.dmg",
+  "version": "161.0.1",
+  "sha256": "ca0d765eaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "artifacts": [
+    {
+      "app": [
+        "Firefox.app"
+      ]
+    },
+    {
+      "command_wrapper": [
+        "firefox"
+      ]
+    },
+    {
+      "manpage": [
+        "firefox.1"
+      ]
+    }
+  ],
+  "uninstall": [
+    {
+      "quit": "org.mozilla.firefox"
+    }
+  ],
+  "zap": [
+    {
+      "trash": [
+        "~/Library/Caches/org.mozilla.firefox",
+        "~/Library/Preferences/org.mozilla.firefox.plist",
+        "/Library/Logs/DiagnosticReports/firefox_*"
+      ]
+    },
+    {
+      "rmdir": [
+        "~/Library/Application Support/Mozilla"
+      ]
+    }
+  ],
+  "depends_on": {
+    "macos": {
+      ">=": [
+        "11"
+      ]
+    }
+  },
+  "auto_updates": true,
+  "bundle_version": "16126.11.18",
+  "bundle_short_version": "161.0",
+  "language_variations": [
+    {
+      "languages": [
+        "en"
+      ],
+      "default": true,
+      "value": "en-US"
+    },
+    {
+      "languages": [
+        "de"
+      ],
+      "default": false,
+      "value": "de",
+      "url": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/161.0.1/mac/de/Firefox%20161.0.1.dmg",
+      "sha256": "de000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "languages": [
+    "en",
+    "de"
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "token": "ghostty",
+  "full_token": "ghostty",
+  "tap": "homebrew/cask",
+  "name": [
+    "Ghostty"
+  ],
+  "desc": "Terminal emulator",
+  "homepage": "https://ghostty.org/",
+  "url": "https://release.files.ghostty.org/1.4.0/Ghostty.dmg",
+  "version": "1.4.0",
+  "sha256": "3a02075daaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "artifacts": [
+    {
+      "app": [
+        "Ghostty.app"
+      ]
+    },
+    {
+      "manpage": [
+        "ghostty.1"
+      ]
+    },
+    {
+      "zsh_completion": [
+        "_ghostty"
+      ]
+    },
+    {
+      "bash_completion": [
+        "ghostty.bash"
+      ]
+    },
+    {
+      "fish_completion": [
+        "ghostty.fish"
+      ]
+    }
+  ],
+  "uninstall": [
+    {
+      "quit": "com.mitchellh.ghostty"
+    }
+  ],
+  "zap": [
+    {
+      "trash": [
+        "~/Library/Caches/com.mitchellh.ghostty",
+        "~/Library/Preferences/com.mitchellh.ghostty.plist"
+      ]
+    },
+    {
+      "rmdir": [
+        "~/Library/Application Support/com.mitchellh.ghostty"
+      ]
+    }
+  ],
+  "auto_updates": false
+}

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "hello-zip",
+  "name": "Hello Zip",
+  "version": "1.0.0",
+  "description": "Minimal zip fixture package for CLI tests",
+  "homepage": "https://example.invalid/hello",
+  "license": "MIT",
+  "vendor": "mup fixtures",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "https://example.invalid/hello-1.0.0.zip",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "bundleName": "HelloZip.app",
+      "bundleId": "com.example.hellozip",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications"
+      }
+    }
+  ],
+  "update": {
+    "strategy": "managed"
+  }
+}

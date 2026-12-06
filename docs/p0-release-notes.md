@@ -1,0 +1,271 @@
+# mup P0 发布说明（v0.1.0）
+
+- 日期：2026-12-06
+- 任务：t8 — P0 集成交付
+- 版本：`mup 0.1.0`（`mup version` 实测）
+- 交付内容：P0 全量功能 + 验证报告（[`docs/p0-test-report.md`](p0-test-report.md)）+ 两轮修复（t9/t10，共 36 项 findings 全部关闭）+ 独立审查通过（t11）
+- 本文写入者：software-architect（仅写本文件与 README.md，未改任何源码）
+
+---
+
+## 1. P0 能力清单
+
+| 能力 | 说明 |
+|------|------|
+| `version` / `help` | 版本信息与帮助（`--version`/`-h` 等价） |
+| `update` | 读已注册源的本地 `index.json` 合并全局索引（多源按 priority → official → lastSyncedAt 仲裁）；逐包 V1–V9 校验 |
+| `install` | zip/dmg → .app 安装；file:// 复制与 https 下载（60s 超时、重定向 ≤5）；SHA-256 校验；quarantine 保留；codesign/spctl 结果记录不阻断；`--dry-run` 零写入 |
+| `remove` | 只删记录中的 .app 本体与记录；运行中检测、路径安全校验；不触碰 uninstall.paths/用户数据 |
+| `list` / `show` / `search` | 已安装列表（含 orphaned 检测）、包详情（多源聚合、Signature 标注 not checked (P2)）、关键词搜索 |
+| `repo add/list/remove` | 本地 / file:// 源注册（写入 `config.json`）、状态查看、移除（保留已安装记录） |
+| 校验内核 | manifest.schema.json 驱动的迷你校验器 + V1–V12 语义规则；system scope / http 明文 / pkg / arch/os 不符 → 退出码 7 |
+| 状态与锁 | `state/installed.json` 原子写；O_EXCL 锁 + pid 存活检测 + 陈旧锁清理；SIGINT 释放锁并退出 5 |
+| 全局选项 | `-y`、`--dry-run`、`--json`（单一 JSON 对象）、`-v`、`-q`、`--no-color` |
+| 退出码 | 0/1/2/3/4/5/6/7/10 全部有实测命中（测试报告 §6.2、§7） |
+
+## 2. 非目标（P0 明确不做）
+
+- **pkg 格式安装**（安装引擎仅 zip/dmg）
+- **Cask 转换**：`converter` 命令、转换器管理、`contribute` 提交
+- **upgrade / 版本比较 / hold-unhold / 备份回滚**（P1）
+- **purge / autoremove**：`remove` 不清理 Manifest 声明的用户数据（P2）
+- **签名/公证强制校验**：仅信息性记录，`show` 标注 `not checked (P2)`
+- **Tap 简写 / 网络克隆源**：P0 仅本地目录与 file:// 源；https 仅用于 artifact 下载
+- **GUI 界面、依赖管理、clean/doctor/补全**
+
+完整清单见 [`docs/p0-requirements.md`](p0-requirements.md) §2（N1–N18，含裁决修订）。
+
+## 3. 演示记录（真实执行）
+
+### 3.1 环境与复现
+
+- 机器：MacBookPro16,1（2019 16" Intel），macOS 26.7.3（25G342, x86_64），Node v24.22.3
+- 隔离：`HOME` 与 `MUP_ROOT` 指向 `mktemp -d` 新建目录，`NO_COLOR=1`
+- fixture：以 `tests/fixtures/native-basic/HelloZip.zip`（sha256 `fe1792db…892a`，仓库自带）构造本地源，artifact 用 `file://` URL —— **完全离线可复现**
+- 复现步骤（与下方记录一一对应）：
+
+```bash
+TB=$(mktemp -d); export HOME="$TB/home" MUP_ROOT="$TB/root" NO_COLOR=1; mkdir -p "$HOME" "$MUP_ROOT"
+DEMO="$TB/demo-repo"; mkdir -p "$DEMO/manifests"
+cp tests/fixtures/native-basic/HelloZip.zip "$DEMO/"
+# 写 $DEMO/manifests/hello-zip.json（url: file://$DEMO/HelloZip.zip，sha256 如下）与 $DEMO/index.json
+SHA=fe1792db3ea7c6b101ae9bfd26a4f3ee7ab17bb5933f94561c4ad81adde1892a
+MUP="node <mup 目录>/dist/index.js"
+$MUP version
+$MUP repo add demo "$DEMO"
+$MUP install -y hello-zip      # 非 TTY 下确认提示会 Aborted(5)，加 -y 自动确认
+$MUP list
+$MUP show hello-zip
+$MUP search hello
+$MUP remove -y hello-zip
+$MUP list
+```
+
+> 注：非交互（非 TTY）环境下 `install`/`remove` 的确认提示遇到 EOF 会退出 5 并提示 `pass -y to assume yes`，因此演示脚本带 `-y`。首轮实测（不带 `-y`）输出：`The following packages will be installed: hello-zip (1.0.0) [y/N] mup: Aborted.` + `hint: pass -y to assume yes`，exit=5，行为符合设计。
+
+### 3.2 实测转录（命令与输出原文，exit 为真实退出码）
+
+```text
+
+### ENV: HOME=/tmp/mup-demo.HUlxd9/home MUP_ROOT=/tmp/mup-demo.HUlxd9/root
+
+### 1 version
+mup 0.1.0
+node v24.22.3
+root /tmp/mup-demo.HUlxd9/root
+exit=0
+
+### 2 repo add demo
+Added repository demo (native, priority 100).
+Indexed 1 package(s) from this repository. Run "mup update" to refresh.
+exit=0
+
+### 3 install hello-zip
+Setting up hello-zip (1.0.0)...
+1 installed, 0 upgraded, 0 removed.
+warning: warning: hello-zip is not signed or its signature is invalid; installed anyway (P0 records signatures without blocking, A10)
+exit=0
+
+### 4 list
+Package                 Version       Status     Source
+hello-zip               1.0.0         installed  demo
+exit=0
+
+### 5 show hello-zip
+Package: hello-zip
+Version: 1.0.0
+Name: Hello Zip
+Description: Demo zip fixture package (file:// artifact)
+Source: demo
+Priority: 100
+Sources: demo (1.0.0)
+License: MIT
+Install: /tmp/mup-demo.HUlxd9/home/Applications/HelloZip.app
+Scope: user
+Artifact: zip file:///tmp/mup-demo.HUlxd9/demo-repo/HelloZip.zip
+SHA256: fe1792db3ea7c6b101ae9bfd26a4f3ee7ab17bb5933f94561c4ad81adde1892a
+Signature: codesign=fail spctl=pass (not enforced; P2)
+Installed: 1.0.0 at /tmp/mup-demo.HUlxd9/home/Applications/HelloZip.app
+exit=0
+
+### 6 search hello
+hello-zip - Hello Zip (1.0.0)
+exit=0
+
+### 7 remove hello-zip
+Removing hello-zip (1.0.0)...
+1 removed, 0 upgraded, 0 installed.
+exit=0
+
+### 8 list (after remove)
+No packages installed.
+exit=0
+
+### 9 data layout
+/tmp/mup-demo.HUlxd9/root
+/tmp/mup-demo.HUlxd9/root/cache
+/tmp/mup-demo.HUlxd9/root/config.json
+/tmp/mup-demo.HUlxd9/root/index
+/tmp/mup-demo.HUlxd9/root/index/index.json
+/tmp/mup-demo.HUlxd9/root/locks
+/tmp/mup-demo.HUlxd9/root/repos
+/tmp/mup-demo.HUlxd9/root/repos/demo
+/tmp/mup-demo.HUlxd9/root/repos/demo/index.json
+/tmp/mup-demo.HUlxd9/root/repos/demo/manifests
+/tmp/mup-demo.HUlxd9/root/repos/demo/repo.json
+/tmp/mup-demo.HUlxd9/root/state
+/tmp/mup-demo.HUlxd9/root/state/installed.json
+---installed.json---
+{
+  "schemaVersion": 1,
+  "packages": {}
+}
+---config.json---
+{
+  "schemaVersion": 1,
+  "install": {
+    "dir": "~/Applications"
+  },
+  "repos": [
+    {
+      "name": "demo",
+      "kind": "native",
+      "path": "/tmp/mup-demo.HUlxd9/demo-repo",
+      "priority": 100,
+      "enabled": true
+    }
+  ]
+}
+
+DEMO_TMP=/tmp/mup-demo.HUlxd9
+```
+
+### 3.3 演示后的数据目录观察
+
+- `config.json` 由 `repo add demo` 写入（repos[] 含 name/kind/path/priority/enabled）。
+- `repos/demo/{repo.json,index.json,manifests/}` 为自动同步产物（repo add 即索引，无需先 `mup update`；stderr 会提示 `Run "mup update" to refresh`）。
+- 安装产生过 `cache/` 与 `state/installed.json`；`remove` 后 `installed.json` 回到 `{"schemaVersion":1,"packages":{}}`，`~/Applications/HelloZip.app` 已删除。
+- `show` 中 `Signature: codesign=fail spctl=pass (not enforced; P2)`：fixture 未签名，结果仅记录不阻断，符合裁决 A10。
+
+## 4. 验证结论（与 docs/p0-test-report.md 的一致性）
+
+[`docs/p0-test-report.md`](p0-test-report.md)（t6，2026-12-06）记录的是**修复前**基线：86 条验收用例 80 PASS / 6 FAIL，findings F1–F9（§7）。该报告的总体判定「不能声称 §7 验收全部通过」针对的是当时的代码状态；其后状态如下，**两者不矛盾，阅读时应叠加**：
+
+| 报告 finding | 对应用例 | 现状 |
+|--------------|---------|------|
+| F1 | A30（http artifact → 7） | ✅ 已修（t10：sync 放行 http manifest 进索引，install 以 7 拒绝；端到端 12/12 PASS） |
+| F2 | A31（install 未找到包缺 mup search 提示） | ✅ 已修（t10） |
+| F3 | A45（list --upgradable 文案） | ✅ 已修（t10：exit 2 + P1 文案） |
+| F4 | A54（repo add 自动同步 + repo list 无 kind 列） | ✅ 已修（t10：repo list 增加 Type 列；自动同步按设计保留） |
+| F5 | B01（update 全源失败丢弃每源诊断） | ✅ 已修（t10：逐源诊断，不写半成品索引） |
+| F6 | B17（MUP_FORCE_PLATFORM 不可达） | ✅ 已修（t10：平台门提前且环境变量可覆盖） |
+| F7 | 双前缀 `mup: mup:` / `warning: warning:` | ✅ 已修（t10 修主路径；最终验收前补修 install 未签名 warning 路径与 dmg detach 路径，K1 关闭） |
+| F8 | MUP_ROOT 不可写抛 Node 堆栈 | ✅ 已修（t10：包装为友好 MupError 5/1，无堆栈） |
+| F9 | fixture/https harness 未随仓库交付 | ✅ 已修（t10：tests/fixtures/{native-basic,native-broken,https/}、tests/harness/https-server.ts 已入库） |
+
+- **修复轮次**：t9（round 1，14 项 F1–F14 结构性修复）+ t10（round 2，A30/A31/A45/A54/B01/B17/F8/F9 等 22 条 acceptance 全部实现并验证，端到端脚本 12/12 PASS）。
+- **独立审查**：t11 review-round-2 **PASS**——14 项修复逐条源码精读核实，零运行时依赖保持（`dependencies: {}`）。
+- **本任务（t8）当日复跑**（2026-12-06 17:38，修复后代码）：
+
+```
+$ cd /Users/cyu/Documents/mup && npm run build
+> tsc -p tsconfig.json
+exit=0
+
+$ npm test
+ Test Files  16 passed (16)
+      Tests  133 passed (133)
+exit=0
+```
+
+即：测试报告的 6 条 FAIL 与 9 条 findings 在当前 HEAD 已全部关闭或有明确去向（F7/K1 已修复并复验；R2-1/R2-2 → §5 观察项）。
+
+## 5. 已知问题与限制（截至本发布）
+
+| # | 级别 | 描述 | 状态/出处 |
+|---|------|------|-----------|
+| K1 | low | `install` 未签名/签名无效的 warning 行存在双前缀：`warning: warning: hello-zip is not signed or its signature is invalid; installed anyway ...`（t8 演示 §3.2 第 3 步实测）。t10 修复 `mup: mup:` 与其它 warning 路径后此路径漏网，**最终验收前已修复**（src/platform/install.ts 与 dmg.ts 去掉 platform 层重复前缀，CLI 统一渲染；build + 133 tests 复验） | ✅ 已关闭（2026-12-06） |
+| R2-1 | low | `src/repo/repo.ts:110` 附近：repo add 自动索引失败时静默降级，用户看不到失败原因 | t11 审查观察项，进 backlog |
+| R2-2 | low | `src/repo/global-index.ts:102` 附近：合并索引读路径对 `manifestPath` 缺少二次 isUnder 断言（写路径已有 ID_PATTERN 约束，纵深防御缺失） | t11 审查观察项，进 backlog |
+| L1 | 设计 | 签名/公证不强制校验（P0 仅记录，`show` 标注 not checked (P2)）；安装未签名包会有 warning 但成功 | 裁决 A10 |
+| L2 | 设计 | `repo add` 自动同步索引（首次即 search 可命中），与需求 A54 字面（never 状态）不一致，按 t10 修复口径：显示 Type 列 + 保留自动同步 | t10 决策 |
+| L3 | 覆盖 | 审查未覆盖 `dist/` 构建产物全文、docs 与实现全文对照、真实网络（非回环）E2E；https 测试仅 127.0.0.1 回环自签证书 | t11 §未覆盖 |
+| L4 | 环境 | `remove` 摘要行文案为 `1 removed, 0 upgraded, 0 installed.`（install 风格的计数拼接），语义正确但措辞可改进 | t8 演示观察 |
+
+## 6. 下一阶段建议（P1 优先级排序）
+
+1. **upgrade 链路**：版本比较 + `list --upgradable` + 备份/回滚（P1 核心价值）。
+2. **文案与诊断收口**：L4 计数措辞（K1 已在 P0 验收前修复）；统一 warning 渲染走单一入口。
+3. **审查观察项**：R2-1 自动索引失败告警、R2-2 读路径纵深防御断言。
+4. **repo 增强**：`repo add --no-sync` 可选项、`repo update <name>` 单源刷新、优先级语义文档化。
+5. **打包分发**：单文件打包（esbuild）+ 安装脚本，使 `mup` 无需 node_modules 即可分发。
+6. **CI**：GitHub Actions（macOS runner）跑 `npm run build && npm test` 与验收用例子集，防回归。
+
+## 7. 变更记录
+
+| 日期 | 版本 | 说明 |
+|------|------|------|
+| 2026-12-06 | 0.1.0 | 首版：P0 能力清单、非目标、隔离环境演示转录（9 步真实输出）、验证结论与测试报告一致性说明、已知问题 K1/R2-1/R2-2/L1–L4、P1 建议
+| 2026-12-06 | 0.1.0（验收前修订） | K1 warning 双前缀修复（platform 层去重前缀）并复验 build + 133 tests；F7/K1 关闭 |
+| 2026-12-06 | 0.1.0（最终验收） | t13 修复 F7r 错误双前缀与 A50 空配置索引；测试 135 项全绿；隔离环境 install→list→show→remove 冒烟通过 |
+| 2026-12-07 | 0.2.0 | HTTPS 软件源（`repo add <https:// URL>`）、`mup-cask-convert` 独立转换器、官方源构建与 CI 模板；converter F1(high) `install.target` 错位修复（详见 §8） |
+
+## 8. v0.2 增量发布说明（2026-12-07）
+
+本节记录 v0.1.0 之后的增量能力（t15–t20 一轮）。本节写入者：software-architect（仅写本文件与 README.md，未改任何源码）。
+
+### 8.1 新能力
+
+| 能力 | 说明 | 参考 |
+|------|------|------|
+| HTTPS 软件源 | `mup repo add <https:// URL> [--name]`：拉取 `index.json` 与 `manifests/`（etag 条件请求、并发 ≤4、60s 超时、8MiB/4MiB 上限、重定向 ≤5）；同步失败**保留旧副本**并将 `repo.json` 标记 state=error；http 明文 URL 拒绝（退出码 7），跨 host 重定向拒绝（退出码 4） | [`docs/cask-conversion.md`](cask-conversion.md) §7、[`docs/cli-spec.md`](cli-spec.md) |
+| `mup-cask-convert` | 独立零依赖 CLI（`node bin/mup-cask-convert.mjs`，不随 `mup` 主程序运行）：Homebrew Cask JSON → mup Manifest；`--input` 单文件或 `*.json` 目录，`--index` 同时写 `index.json`，`--report/--check/--now/--format-hints` 可选；产物 `install.target` 为相对安装目录的 bundle 名（如 `Ghostty.app`），实际安装到 `install.dir`（默认 `~/Applications`）下的该名称 | [`docs/cask-conversion.md`](cask-conversion.md) §8、`mup-cask-convert --help` |
+| 官方源构建 | `scripts/build-source.mjs`：`--casks [url]`（联网，默认 formulae.brew.sh API）或 `--input <file\|dir>`（离线）批量转换，输出原生源布局（`manifests/<id>.json` + `index.json` + `upstream.json` + `conversion-report.json`）；确定性时间戳（`fetchedAt` 贯穿三份输出）、幂等写、单 cask 失败隔离、`ok=0` 拒写空源 | [`docs/official-source.md`](official-source.md) |
+| CI 同步模板 | `.github/workflows/sync-casks.yml`：每日 03:30 UTC 定时抓取 → 只提交变化 → 提交者 `mup-sync-bot`；非零退出则 job 失败不提交 | [`docs/official-source.md`](official-source.md) §5 |
+
+### 8.2 本轮变更点（含缺陷修复）
+
+- **F1(high) `install.target` 错位修复**：converter 原按 docs/cask-conversion.md §4.2 输出 `install.target='~/Applications/<X>.app'`，与客户端 P0 契约（target 必须是相对 `install.dir` 的 bundle 名）冲突，真实安装曾落到 `$HOME/Applications/~/Applications/<X>.app`。已修复：converter 改为输出 `bundleName` 相对名，规格 §4.2 与示例同步修订；回归由 QA 任务 t22 跟踪（[`docs/cask-test-report.md`](cask-test-report.md)）。
+- build-source 补传 `--format-hints`（原仅 HEAD 探测路径携带，离线 hints 不生效）。
+- tests/scripts 用例由 `spawnSync` 改异步 spawn（`spawnSync` 阻塞 vitest worker 事件循环，导致同进程 fixture 服务超时）。
+
+### 8.3 限制与已知问题（v0.2 仍有效）
+
+| # | 级别 | 说明 |
+|---|------|------|
+| 1 | 边界 | `pkg` cask 不支持：converter 记 `skipped` 不产出（安装引擎仍仅 zip/dmg） |
+| 2 | 边界 | `binary` / `manpage` 等 app/dmg/zip 之外的 artifact 类型不支持：converter 标 `unsupported` 入报告 |
+| 3 | 边界 | `mup-cask-convert` 本身**不联网**：输入须是本地 Cask JSON（联网抓取由 `scripts/build-source.mjs --casks` 承担） |
+| 4 | 边界 | CI 同步需要在 mup-packages 仓库配置 token 与本工作流模板（见 §8.1），主仓库 CI 不自动运行 |
+| 5 | 边界 | 官方源 `github.com/Melieahs/mup-packages` 的正式发布地址与上线状态以 [`docs/official-source.md`](official-source.md) 与 t22 回归结论为准；上线前 HTTPS 示例命令指向占位地址 |
+| 6 | backlog | cask-test-report F3（`--check` 仍要求 `--output`）、F4（同步失败时全局 index 重写 `generatedAt`，源级副本保留）为 low，进 backlog |
+| 7 | 继承 | v0.1.0 的 L1–L4 与 R2-1/R2-2（见 §5）继续有效 |
+
+### 8.4 验证
+
+```
+npm run build && npm test   →  Test Files 19 passed (19), Tests 180 passed (180), exit 0
+node bin/mup-cask-convert.mjs --input tests/fixtures/casks/vlc.json --output /tmp/… --index → exit 0
+node scripts/build-source.mjs --input tests/fixtures/casks --output /tmp/… → total=8 ok=6 skipped=1 failed=1, exit 0
+隔离环境 file:// 源 version→repo add→install -y→list→show→search→remove 全链路 exit 0（同 §3 流程）
+```

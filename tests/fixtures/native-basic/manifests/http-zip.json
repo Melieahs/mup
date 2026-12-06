@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "http-zip",
+  "name": "HTTP Zip",
+  "version": "1.0.0",
+  "description": "Fixture whose artifact URL is plain http and must be refused by install",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "http://127.0.0.1:8443/HelloZip.zip",
+      "sha256": "fe1792db3ea7c6b101ae9bfd26a4f3ee7ab17bb5933f94561c4ad81adde1892a",
+      "bundleName": "HelloZip.app",
+      "bundleId": "com.example.hellozip",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications"
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "hello-zip",
+  "name": "Hello Zip",
+  "version": "1.2.3",
+  "description": "Fixture app used by the core test-suite",
+  "homepage": "https://example.com/hello-zip",
+  "license": "MIT",
+  "vendor": "Example",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "https://example.com/hello-zip-1.2.3.zip",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "size": 1024,
+      "arch": [
+        "universal"
+      ],
+      "bundleId": "com.example.hello-zip",
+      "bundleName": "Hello Zip.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications"
+      }
+    }
+  ],
+  "uninstall": {
+    "bundleIds": [
+      "com.example.hello-zip"
+    ],
+    "paths": [
+      "~/Applications/Hello Zip.app"
+    ]
+  },
+  "purge": {
+    "paths": [
+      "~/Library/Application Support/Hello Zip"
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "token": "installer-pkg-sample",
+  "full_token": "installer-pkg-sample",
+  "tap": "homebrew/cask",
+  "name": [
+    "Installer Pkg Sample"
+  ],
+  "desc": "pkg-only cask sample",
+  "homepage": "https://example.com/",
+  "url": "https://example.com/Installer.pkg",
+  "version": "1.2.3",
+  "sha256": "9a8b7c6daaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "artifacts": [
+    {
+      "pkg": [
+        "Installer.pkg"
+      ]
+    }
+  ],
+  "uninstall": [
+    {
+      "pkgutil": "com.example.installer"
+    }
+  ],
+  "auto_updates": false
+}

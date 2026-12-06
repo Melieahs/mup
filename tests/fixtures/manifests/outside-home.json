@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "outside-home",
+  "name": "Outside Home",
+  "version": "1.0.0",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "https://example.com/outside.zip",
+      "bundleName": "Outside Home.app",
+      "install": {
+        "scope": "user",
+        "dir": "/tmp/mup-outside"
+      }
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "broken-schema",
+  "version": "1.0.0",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "https://127.0.0.1:8443/HelloZip.zip",
+      "sha256": "bbc8e337746081e55442290a4aa3d7bad1a718885521568838a65c13f27d976f",
+      "bundleName": "HelloZip.app",
+      "bundleId": "com.example.hellozip",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications"
+      }
+    }
+  ]
+}

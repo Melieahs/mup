@@ -1,0 +1,56 @@
+{
+  "token": "vlc",
+  "full_token": "vlc",
+  "tap": "homebrew/cask",
+  "name": [
+    "VLC media player"
+  ],
+  "desc": "Multimedia player",
+  "homepage": "https://www.videolan.org/vlc/",
+  "url": "https://get.videolan.org/vlc/3.0.24/macosx/vlc-3.0.24-arm64.dmg",
+  "version": "3.0.24",
+  "sha256": "9f2e1a2baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "artifacts": [
+    {
+      "app": [
+        "VLC.app"
+      ]
+    },
+    {
+      "command_wrapper": [
+        "vlc"
+      ]
+    }
+  ],
+  "uninstall": [
+    {
+      "quit": "org.videolan.vlc"
+    }
+  ],
+  "zap": [
+    {
+      "trash": [
+        "~/Library/Preferences/org.videolan.vlc"
+      ]
+    },
+    {
+      "rmdir": [
+        "~/Library/Application Support/org.videolan.vlc"
+      ]
+    }
+  ],
+  "depends_on": {
+    "macos": {
+      ">=": [
+        "11"
+      ]
+    }
+  },
+  "auto_updates": false,
+  "variations": {
+    "tahoe": {
+      "url": "https://get.videolan.org/vlc/3.0.24/macosx/vlc-3.0.24-intel64.dmg",
+      "sha256": "1ef6c903aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+}

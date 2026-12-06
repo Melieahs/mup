@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "system-scope",
+  "name": "System Scope",
+  "version": "1.0.0",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "https://example.com/system.zip",
+      "bundleName": "System Scope.app",
+      "install": {
+        "scope": "system",
+        "dir": "/Applications"
+      }
+    }
+  ]
+}

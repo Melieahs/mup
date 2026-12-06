@@ -1,0 +1,34 @@
+{
+  "token": "iterm2",
+  "full_token": "iterm2",
+  "tap": "homebrew/cask",
+  "name": [
+    "iTerm2"
+  ],
+  "desc": "Terminal emulator",
+  "homepage": "https://iterm2.com/",
+  "url": "https://iterm2.com/downloads/stable/iTerm2-3_7_9.zip",
+  "version": "3.7.9",
+  "sha256": "beb96a10aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "artifacts": [
+    {
+      "app": [
+        "iTerm.app"
+      ]
+    }
+  ],
+  "uninstall": [
+    {
+      "quit": "com.googlecode.iterm2"
+    }
+  ],
+  "zap": [
+    {
+      "trash": [
+        "~/Library/Preferences/com.googlecode.iterm2.plist",
+        "~/Library/Application Support/iTerm2"
+      ]
+    }
+  ],
+  "auto_updates": true
+}

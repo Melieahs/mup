@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "bad-sha256",
+  "name": "Bad SHA",
+  "version": "1.0.0",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "https://127.0.0.1:8443/HelloZip.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bundleName": "HelloZip.app",
+      "bundleId": "com.example.hellozip",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications"
+      }
+    }
+  ]
+}

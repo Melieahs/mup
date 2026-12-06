@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-hello",
+  "name": "Fixture Hello",
+  "version": "2.1.0",
+  "description": "Second fixture package used for search and show tests",
+  "homepage": "https://example.invalid/fixture",
+  "license": "Apache-2.0",
+  "vendor": "mup fixtures",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "dmg",
+      "url": "https://example.invalid/fixture-hello-2.1.0.dmg",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "bundleName": "FixtureHello.app",
+      "bundleId": "com.example.fixturehello",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications"
+      }
+    }
+  ]
+}

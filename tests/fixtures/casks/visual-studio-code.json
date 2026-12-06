@@ -1,0 +1,67 @@
+{
+  "token": "visual-studio-code",
+  "full_token": "visual-studio-code",
+  "tap": "homebrew/cask",
+  "name": [
+    "Visual Studio Code",
+    "VS Code"
+  ],
+  "desc": "Open-source code editor",
+  "homepage": "https://code.visualstudio.com/",
+  "url": "https://update.code.visualstudio.com/latest/darwin/stable",
+  "version": "1.149.0",
+  "sha256": "5e93e551aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "artifacts": [
+    {
+      "app": [
+        "Visual Studio Code.app"
+      ]
+    },
+    {
+      "binary": [
+        "code"
+      ]
+    }
+  ],
+  "uninstall": [
+    {
+      "launchctl": "com.microsoft.VSCode.ShipIt"
+    },
+    {
+      "quit": "com.microsoft.VSCode"
+    }
+  ],
+  "zap": [
+    {
+      "trash": [
+        "~/Library/Caches/com.microsoft.VSCode",
+        "~/Library/Preferences/com.microsoft.VSCode.plist"
+      ]
+    }
+  ],
+  "depends_on": {
+    "macos": {
+      ">=": [
+        "11"
+      ]
+    }
+  },
+  "auto_updates": true,
+  "variations": {
+    "big_sur": {
+      "url": "https://update.code.visualstudio.com/1.106.3/darwin/stable",
+      "sha256": "ab12cd34aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "version": "1.106.3"
+    },
+    "arm64_big_sur": {
+      "url": "https://update.code.visualstudio.com/1.106.3/darwin-arm64/stable",
+      "sha256": "cd34ef56aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "version": "1.106.3"
+    },
+    "tahoe": {
+      "url": "https://update.code.visualstudio.com/1.149.0/darwin/stable",
+      "sha256": "5e93e551aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "version": "1.149.0"
+    }
+  }
+}

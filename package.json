@@ -1,0 +1,35 @@
+{
+  "name": "mup",
+  "version": "0.1.0",
+  "description": "macOS 原生 GUI 应用包管理器：纯 CLI、自有 JSON Manifest、APT 风格命令",
+  "type": "module",
+  "bin": {
+    "mup": "./dist/index.js",
+    "mup-cask-convert": "./bin/mup-cask-convert.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist",
+    "schema",
+    "bin"
+  ],
+  "scripts": {
+    "gen:schema": "node scripts/gen-schema.mjs",
+    "prebuild": "npm run gen:schema",
+    "build": "tsc -p tsconfig.json && node scripts/make-cli-shim.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "npm run build",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "license": "MIT"
+}

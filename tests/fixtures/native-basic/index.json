@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "packages": [
+    {
+      "id": "https-zip",
+      "name": "HTTPS Zip",
+      "version": "1.0.0",
+      "manifest": "manifests/https-zip.json"
+    },
+    {
+      "id": "http-zip",
+      "name": "HTTP Zip",
+      "version": "1.0.0",
+      "manifest": "manifests/http-zip.json"
+    },
+    {
+      "id": "broken-schema",
+      "name": "Broken Schema",
+      "version": "1.0.0",
+      "manifest": "manifests/broken-schema.json"
+    },
+    {
+      "id": "bad-sha256",
+      "name": "Bad SHA",
+      "version": "1.0.0",
+      "manifest": "manifests/bad-sha256.json"
+    },
+    {
+      "id": "unsafe-paths",
+      "name": "Unsafe Paths",
+      "version": "1.0.0",
+      "manifest": "manifests/unsafe-paths.json"
+    }
+  ]
+}

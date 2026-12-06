@@ -1,0 +1,6 @@
+{
+  "https://update.code.visualstudio.com/latest/darwin/stable": "zip",
+  "https://update.code.visualstudio.com/1.149.0/darwin/stable": "zip",
+  "https://update.code.visualstudio.com/1.106.3/darwin/stable": "zip",
+  "https://update.code.visualstudio.com/1.106.3/darwin-arm64/stable": "zip"
+}

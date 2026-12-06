@@ -1,0 +1,202 @@
+# mup — Mac Universal Packages
+
+一个面向 macOS 的原生应用包管理器：APT 式操作体验，内部使用自有 JSON Manifest，不依赖 Homebrew / MacPorts / Nix 运行。
+
+## 当前状态
+
+**P0 已交付并验证**（v0.1.0），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。8 个核心命令 + `repo` 管理、Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试 19 文件 180 项全绿，端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
+
+## 环境要求
+
+- **macOS**（用户级安装，无需管理员权限；仅支持 darwin 平台）
+- **Node >= 20**（v24 实测）
+- 运行时**零第三方依赖**（`package.json` `dependencies: {}`）；仅构建/测试使用 devDependencies（typescript、vitest）
+- 系统自带工具：`ditto`、`hdiutil`、`plutil`、`codesign`、`spctl`、`pgrep`
+
+## 构建与运行
+
+```bash
+cd mup
+npm install        # 安装 devDependencies（首次）
+npm run build      # 生成 dist/（tsc；prebuild 会先运行 npm run gen:schema）
+node dist/mup.js version   # 验证安装
+```
+
+`dist/mup.js` 带 shebang 且可执行，也可以直接 `./dist/mup.js <command>`。日常使用可加别名：
+
+```bash
+alias mup="node /path/to/mup/dist/mup.js"
+```
+
+## 快速上手（本地 file:// 源，完全离线可复现）
+
+```bash
+# 1. 准备一个本地源目录（含 index.json 与 manifest）
+mkdir -p demo-repo/manifests
+cp tests/fixtures/native-basic/HelloZip.zip demo-repo/
+# 写 demo-repo/index.json 与 demo-repo/manifests/hello-zip.json（格式见 docs/repo-design.md §3；
+# artifact url 用 file://<绝对路径>/HelloZip.zip，sha256 用 shasum -a 256 计算）
+
+# 2. 注册并安装
+mup repo add demo "$(pwd)/demo-repo"   # 自动同步索引
+mup install -y hello-zip
+mup list
+mup show hello-zip
+mup search hello
+mup remove -y hello-zip
+```
+
+完整演示（命令 + 真实输出 + 退出码）见 [`docs/p0-release-notes.md`](docs/p0-release-notes.md) §3。
+
+## 安装真实应用（官方源）
+
+官方源是一个由 CI 定期从 Homebrew Cask JSON 同步生成的 https 软件源（仓库规划地址：`github.com/Melieahs/mup-packages`；正式地址以 [`docs/official-source.md`](docs/official-source.md) 为准，发布进度见 [`docs/cask-test-report.md`](docs/cask-test-report.md)）。客户端不需要安装 Homebrew，只认 mup 自己的 JSON Manifest。
+
+```bash
+# 1. 注册官方 https 源（名称自动从 URL 派生，也可用 --name 指定）
+mup repo add https://raw.githubusercontent.com/Melieahs/mup-packages/main/source
+mup update
+
+# 2. 搜索并安装（install 需要网络下载 artifact 并校验 SHA-256）
+mup search ghostty
+mup install -y ghostty
+mup list && mup show ghostty
+mup remove -y ghostty
+```
+
+> 说明：上述 `<https 源>` 为官方源地址；若官方源暂未上线，可用任一托管 mup index.json + manifests/ 的 https 目录，或按上一节用本地 file:// 源离线体验。`repo add <url>` 会立即拉取 index.json 与 manifests（失败保留旧副本，`repo.json` 标记 state=error）；http 明文 URL 会被拒绝（退出码 7）。
+
+### 自己生成官方源（发布端）
+
+官方源由 [`scripts/build-source.mjs`](scripts/build-source.mjs) 从 Cask JSON 批量转换生成，输出 mup 原生源布局（`manifests/<id>.json` + `index.json` + `upstream.json` + `conversion-report.json`）：
+
+```bash
+cd mup
+npm run build
+# 联网模式：抓取 Cask JSON API 并转换（CI 用）
+node scripts/build-source.mjs --casks --output source --arch x86_64 --macos 26
+# 离线模式：转换本地 Cask JSON 文件/目录
+node scripts/build-source.mjs --input ./cask-json/ --output source --arch x86_64 --macos 26
+```
+
+单个 cask 转换（不需要 build，零依赖独立 CLI）——产物 `install.target` 是相对安装目录的 bundle 名（如 `Ghostty.app`），实际安装位置为 `install.dir`（默认 `~/Applications`）下的该名称：
+
+```bash
+node bin/mup-cask-convert.mjs --input cask.json --output ./converted --index
+# --input 接受单个 Cask JSON 文件或 *.json 目录；--index 同时写出 index.json
+# 可选：--arch/--macos 选变体、--report <path>、--check 只校验不写盘、--now <ISO> 固定时间戳
+```
+
+转换规则、变体选择与样本矩阵详见 [`docs/cask-conversion.md`](docs/cask-conversion.md)；GitHub Actions 定时同步工作流（只提交变化）见 [.github/workflows/sync-casks.yml](.github/workflows/sync-casks.yml)。
+
+## P0 命令
+
+| 命令 | 说明 | 示例 |
+|------|------|------|
+| `version` | 打印 mup / Node / 数据目录版本 | `mup version` |
+| `help [cmd]` | 帮助 | `mup help install` |
+| `update [repo...]` | 同步已注册源的索引（读本地 index.json 合并） | `mup update` |
+| `install <pkg>...` | 安装（SHA-256 校验，zip/dmg） | `mup install hello-zip` |
+| `remove <pkg>...` | 卸载（只删 .app 本体与记录） | `mup remove -y hello-zip` |
+| `list` | 列出已安装包（含 orphaned 检测） | `mup list` |
+| `show <pkg>` | 包详情（多源聚合） | `mup show hello-zip` |
+| `search [kw...]` | 关键词搜索（id/name/description） | `mup search hello` |
+| `repo add <name> <path>` | 注册本地 / file:// 源（自动同步索引） | `mup repo add demo ./demo-repo` |
+| `repo add <url> [--name n]` | 注册 https:// 原生源（名称可从 URL 派生） | `mup repo add https://example.org/source --name main` |
+| `repo list` | 列出源与同步状态 | `mup repo list` |
+| `repo remove <name>` | 移除源（保留已安装记录） | `mup repo remove demo` |
+
+全局选项：`-y/--yes`（跳过确认）、`--dry-run`（预演，零写入）、`--json`（单一 JSON 对象输出）、`-v`（详细）、`-q`（安静）、`--no-color`、`-h/--help`、`--version`。
+
+## 数据目录
+
+默认 `~/.mup`，可用环境变量 `MUP_ROOT` 重定向（测试/多用户场景）：
+
+```
+$MUP_ROOT/
+├── config.json          # 用户配置：install.dir（默认 ~/Applications）与 repos[]（repo add 写入）
+├── repos/<name>/        # 各源同步副本：repo.json + index.json + manifests/<id>.json
+├── index/index.json     # 合并索引（多源按 priority → official → lastSyncedAt 仲裁）
+├── cache/               # 下载/复制暂存（安装后清理）
+├── state/installed.json # 安装记录（含 SHA-256 与签名信息性结果）
+└── locks/state.lock     # 写命令互斥锁（O_EXCL + pid 存活检测，支持陈旧锁清理）
+```
+
+所有状态文件走原子写（tmp + fsync + rename）；进程被 kill 不损坏状态。
+
+## 退出码
+
+| 码 | 含义 |
+|----|------|
+| 0 | 成功（含无事可做） |
+| 1 | 通用运行时错误 |
+| 2 | 用法错误 |
+| 3 | 包/源未找到、未安装 |
+| 4 | 下载或校验失败（SHA-256 不匹配、https 下载失败、解包失败） |
+| 5 | 用户取消 / 权限不足 |
+| 6 | 锁冲突（另一 mup 实例正在写） |
+| 7 | 不支持的操作（pkg、arch/os 不符、system scope、http 明文等） |
+| 10 | 部分成功（多包操作部分失败） |
+
+## 当前能力与限制
+
+**已实现**：本地/file:// 源管理、索引合并、zip/dmg 安装、https 下载 + SHA-256、安装状态与锁、`--json`/`--dry-run`、签名信息性校验（记录不阻断）、quarantine 保留、陈旧锁自动清理。
+
+**v0.2 已实现**：HTTPS 软件源（`repo add <https:// URL>`、条件请求 + 失败保留旧副本、http 明文拒绝）、Cask 转换器 `mup-cask-convert`（独立零依赖 CLI，app/dmg/zip 语义，pkg 与 binary/manpage 自动 skip 并入报告）、官方源构建 `scripts/build-source.mjs`（确定性输出 + 只提交变化的 CI 模板）。
+
+**不做**（详见 [`docs/p0-requirements.md`](docs/p0-requirements.md) §2 与 [`docs/cask-conversion.md`](docs/cask-conversion.md) §11）：
+
+- pkg 安装（converter 遇 pkg cask 记 skipped 不产出）
+- `binary` / `manpage` 等 app/dmg/zip 之外的 artifact 类型（converter 标 unsupported）
+- `converter` / `contribute` 主命令与转换器管理（P1+；转换能力由独立 `mup-cask-convert` 提供）
+- `upgrade` / 版本比较 / `hold`/`unhold`（P1）
+- `purge` / `autoremove` / 用户数据清理（P2；`remove` 只删 .app 本体）
+- 签名/公证强制校验（仅记录到状态并在 `show` 标注 not checked (P2)）
+- 网络克隆 Tap 源（`deskflow/tap` 简写）、GUI 界面
+
+## 文档阅读顺序
+
+1. [`docs/decisions.md`](docs/decisions.md) — 拍板决策（ADR）：为什么这么做
+2. [`docs/cli-spec.md`](docs/cli-spec.md) — CLI 规格：命令、flag、退出码、输出格式
+3. [`docs/repo-design.md`](docs/repo-design.md) — 软件源设计与本地布局
+4. [`docs/p0-requirements.md`](docs/p0-requirements.md) — P0 需求范围、数据契约与验收基线
+5. [`docs/p0-architecture.md`](docs/p0-architecture.md) — 技术方案：模块划分、类型、锁与原子写
+6. [`docs/cask-conversion.md`](docs/cask-conversion.md) — Cask JSON → mup Manifest 转换规格与官方源设计
+7. [`docs/official-source.md`](docs/official-source.md) — 官方源仓库布局与 build-source CLI 参考
+8. [`docs/cask-test-report.md`](docs/cask-test-report.md) — cask 链路端到端 QA 报告（转换→官方源→安装实测）
+9. [`docs/p0-test-report.md`](docs/p0-test-report.md) — 端到端验证报告（86 用例实测）
+10. [`docs/p0-release-notes.md`](docs/p0-release-notes.md) — P0 发布说明与演示记录
+11. [`schema/manifest.schema.json`](schema/manifest.schema.json) — Manifest JSON Schema（校验的唯一事实来源）
+
+## 技术栈与目录
+
+TypeScript（ESM）+ Node ≥ 20，零运行时依赖，构建用 tsc，测试用 vitest。
+
+```
+mup/
+├── docs/            # 设计文档与报告（阅读顺序见上）
+├── schema/          # manifest.schema.json（+ scripts/gen-schema.mjs 生成 TS 内联）
+├── bin/
+│   └── mup-cask-convert.mjs   # Cask JSON → mup Manifest（独立零依赖 CLI）
+├── src/
+│   ├── cli/         # parser/registry/output/confirm + 9 命令适配
+│   ├── core/        # manifest 校验(V1–V12)/schema validator/config/state/lock/atomic/index
+│   ├── repo/        # source-index/http-source/sync/manage（file:// 与 https 源同步）
+│   ├── converter/   # Cask JSON → Manifest 映射/变体选择/报告（converter 复用）
+│   ├── platform/    # download/dmg/zip/bundle/exec/fsx/proc（macOS 副作用封装）
+│   ├── types.ts     # 跨层类型
+│   └── index.ts     # 入口
+├── scripts/
+│   ├── build-source.mjs       # 官方源构建（--casks 联网 / --input 离线）
+│   └── gen-schema.mjs / make-cli-shim.mjs
+├── tests/           # vitest 单测/集成 + fixtures（含 https 回环 harness 与 casks 样本）
+└── dist/            # 构建产物（mup.js 入口）
+```
+
+## 路线图
+
+- **P0（当前）**：manifest 校验 + 原生源读取 + `install`（dmg/zip → .app）+ `list/show/search/remove` + 状态与锁 + `repo` 管理 + https 下载。
+- **0.2（当前）**：HTTPS 软件源 + `mup-cask-convert`（独立 CLI）+ 官方源构建与 CI 模板。
+- **P1**：`upgrade` / 版本比较 / `list --upgradable` + `hold/unhold` + 版本探测 + 备份/回滚 + `clean/autoremove`。
+- **P2**：Tap 简写与网络克隆、`converter` 管理命令与 `contribute`、签名/Gatekeeper 强制校验、`purge`。
+- **P3**：`doctor`、补全、man、CI 矩阵。
