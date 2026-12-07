@@ -80,7 +80,27 @@ export function validateConfig(value: unknown, filePath = 'config.json'): Config
     }
     seen.add(repo.name as string);
   });
+  const security = obj.security;
+  if (security !== undefined) {
+    if (security === null || typeof security !== 'object' || Array.isArray(security)) {
+      throw corrupt(filePath, 'security must be an object');
+    }
+    const allowInsecureHttp = (security as Record<string, unknown>).allowInsecureHttp;
+    if (allowInsecureHttp !== undefined && typeof allowInsecureHttp !== 'boolean') {
+      throw corrupt(filePath, 'security.allowInsecureHttp must be a boolean');
+    }
+  }
   return obj as unknown as Config;
+}
+
+/**
+ * P1: plain http artifacts are allowed only when config.json opts in
+ * (security.allowInsecureHttp). The manifest itself still comes from the
+ * source (https), and the sha256 in it is verified after download, so a LAN
+ * http mirror cannot silently substitute a different binary.
+ */
+export function allowInsecureHttp(config: Config): boolean {
+  return config.security?.allowInsecureHttp === true;
 }
 
 export interface LoadedConfig {

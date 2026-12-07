@@ -58,6 +58,8 @@ export interface InstallRequest {
   dryRun?: boolean;
   /** overwrite an existing target and suppress the unsigned warning */
   force?: boolean;
+  /** Allow a plain http artifact (config security.allowInsecureHttp). */
+  allowInsecureHttp?: boolean;
   /** Progress sink: bytes while downloading, stage changes while installing. */
   onProgress?: (event: InstallProgress) => void;
 }
@@ -98,7 +100,7 @@ function withRestoreNote(err: unknown, keptAt: string | null): unknown {
   return new MupError(EXIT.RUNTIME, String(err) + note);
 }
 
-function assertSupported(artifact: Artifact, id: string): void {
+function assertSupported(artifact: Artifact, id: string, allowInsecureHttp = false): void {
   if (artifact.type === 'pkg' || artifact.format === 'pkg') {
     throw new MupError(EXIT.UNSUPPORTED, 'pkg install is not supported yet', {
       reason: id + ' publishes a pkg artifact; P0 installs app artifacts (zip/dmg)',
@@ -121,9 +123,11 @@ function assertSupported(artifact: Artifact, id: string): void {
     throw new MupError(EXIT.VERIFY, 'invalid artifact URL for ' + id + ': ' + artifact.url);
   }
   if (parsed.protocol === 'http:') {
-    throw new MupError(EXIT.UNSUPPORTED, 'refusing insecure http artifact for ' + id, {
-      reason: 'P0 only accepts https:// and file:// artifact URLs',
-    });
+    if (!allowInsecureHttp) {
+      throw new MupError(EXIT.UNSUPPORTED, 'refusing insecure http artifact for ' + id, {
+        reason: 'plain http artifacts are disabled; set security.allowInsecureHttp in config.json for a trusted local source',
+      });
+    }
   }
 }
 
@@ -141,7 +145,7 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
   assertSafeVersion(req.version, 'install of ' + req.id);
   const root = resolveRoot(req.root);
   const paths = rootPaths(root);
-  assertSupported(req.artifact, req.id);
+  assertSupported(req.artifact, req.id, req.allowInsecureHttp === true);
   if (!path.isAbsolute(req.targetDir)) {
     throw new MupError(EXIT.RUNTIME, 'install.dir must be absolute: ' + req.targetDir);
   }
@@ -236,6 +240,7 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
   try {
     await acquireArtifact(req.artifact.url, cacheFile, {
       id: req.id,
+      allowHttp: req.allowInsecureHttp === true,
       ...(req.onProgress !== undefined
         ? { onProgress: (progress: { received: number; total?: number }) => req.onProgress?.({ phase: 'download', ...progress }) }
         : {}),

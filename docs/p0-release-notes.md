@@ -387,3 +387,15 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - 签名限制：ad-hoc 签名未公证——首次运行可能被 Gatekeeper 拦截（右键 → 打开，或 `xattr -d com.apple.quarantine <binary>`）。
 - 二进制不需要 Node；与 npm 方式（`node dist/mup.js`）功能一致，二者并存按需选择。体积约 80 MB（内嵌 Node 运行时）。
 - 验证：build / build:sea / vitest 全部 exit 0（30 文件 253 项）；`env -i` 隔离环境下二进制 repo add→install -y→list→show→remove 生命周期实测 exit 0，`--version` 输出正常。
+
+
+### 10.8 0.4.0：个人源与明文 HTTP artifact opt-in（2026-12-07）
+
+支持自维护的个人源，并为内网 CDN 提供显式的明文 HTTP 开关（decisions.md D19）：
+
+- 新增 `config.json` 可选字段 `security.allowInsecureHttp`（默认 false）。开启后 `install`/`upgrade`/`show` 允许 http artifact 与 https→http 重定向，并在安装时打印一条 warning；关闭时与 P0 一致（退出码 7）。
+- 无论开关如何，manifest 仍来自 https/本地源，artifact 下载后仍按 `sha256` 校验（不匹配退出码 4），arch/os 校验、签名记录与 quarantine 保留不变。
+- `list` 表头列宽改为按内容自适应，长版本号（如 `158.0.8127.108`）不再与状态列粘连。
+- 示例个人源：[Melieahs/mup-personal](https://github.com/Melieahs/mup-personal)（`index.json` + `manifests/chrome-discrete-gpu.json`，artifact 由内网 nginx `http://192.168.1.2:8090/` 提供）。
+- 验证：`npm run build && npx vitest run` → 30 文件 257 项全绿 exit 0；隔离 HOME/MUP_ROOT 实测 `repo add https://raw.githubusercontent.com/Melieahs/mup-personal/main` → `install -y chrome-discrete-gpu`（360 MB zip，52 s，含解包）→ `list`（installed / mup-personal）→ 磁盘 `Google Chrome.app` 版本 158.0.8127.108，全部 exit 0；未开启开关时同一安装返回 exit 7。
+

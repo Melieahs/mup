@@ -20,6 +20,11 @@ export interface AcquireOptions {
   timeoutMs?: number;
   /** file:// source root is validated by the caller (V6); this only copies. */
   expectedSha256?: string;
+  /**
+   * Allow a plain http artifact URL. Only set when config.json opts in
+   * (security.allowInsecureHttp); the sha256 from the manifest still applies.
+   */
+  allowHttp?: boolean;
   /** Called while bytes are written; throttling is the caller's job. */
   onProgress?: (progress: DownloadProgress) => void;
 }
@@ -98,14 +103,15 @@ export async function acquireArtifact(url: string, destPath: string, opts: Acqui
     return destPath;
   }
   if (parsed.protocol === 'http:') {
-    throw new MupError(EXIT.UNSUPPORTED, 'refusing insecure http artifact for ' + label, {
-      reason: 'P0 only accepts https:// (and file:// for local sources): ' + url,
-      hint: 'ask the source maintainer for an https URL',
-    });
-  }
-  if (parsed.protocol !== 'https:') {
+    if (opts.allowHttp !== true) {
+      throw new MupError(EXIT.UNSUPPORTED, 'refusing insecure http artifact for ' + label, {
+        reason: 'plain http artifacts are disabled: ' + url,
+        hint: 'use an https URL, or set security.allowInsecureHttp in config.json for a trusted local source',
+      });
+    }
+  } else if (parsed.protocol !== 'https:') {
     throw new MupError(EXIT.UNSUPPORTED, 'unsupported artifact scheme for ' + label + ': ' + parsed.protocol, {
-      reason: 'only https:// and file:// artifacts are supported in P0',
+      reason: 'only https://, http:// (opt-in) and file:// artifacts are supported',
     });
   }
   await downloadHttps(parsed, destPath, opts);
@@ -127,7 +133,7 @@ interface FetchResult {
   controller: AbortController;
 }
 
-async function fetchWithHttpsRedirects(start: URL, timeoutMs: number, label: string): Promise<FetchResult> {
+async function fetchWithHttpsRedirects(start: URL, timeoutMs: number, label: string, allowHttp = false): Promise<FetchResult> {
   let current = start;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const controller = new AbortController();
@@ -165,9 +171,11 @@ async function fetchWithHttpsRedirects(start: URL, timeoutMs: number, label: str
     } catch {
       throw new MupError(EXIT.VERIFY, 'download failed for ' + label + ': invalid redirect target ' + location);
     }
-    if (next.protocol !== 'https:') {
+    if (next.protocol !== 'https:' && !(allowHttp && next.protocol === 'http:')) {
       throw new MupError(EXIT.UNSUPPORTED, 'refusing insecure redirect for ' + label + ': ' + next.toString(), {
-        reason: 'an https download must not be redirected to ' + next.protocol,
+        reason: allowHttp
+          ? 'the download was redirected to unsupported scheme ' + next.protocol
+          : 'an https download must not be redirected to ' + next.protocol,
         hint: 'ask the source maintainer to serve the artifact over https directly',
       });
     }
@@ -182,7 +190,7 @@ async function fetchWithHttpsRedirects(start: URL, timeoutMs: number, label: str
 async function downloadHttps(url: URL, destPath: string, opts: AcquireOptions): Promise<void> {
   const label = artifactLabel(url.toString(), opts.id);
   const timeoutMs = opts.timeoutMs ?? DOWNLOAD_TIMEOUT_MS;
-  const { response, controller } = await fetchWithHttpsRedirects(url, timeoutMs, label);
+  const { response, controller } = await fetchWithHttpsRedirects(url, timeoutMs, label, opts.allowHttp === true);
   if (!response.ok) {
     throw new MupError(EXIT.VERIFY, 'download failed for ' + label + ': HTTP ' + String(response.status), {
       reason: 'the server returned ' + String(response.status) + ' ' + response.statusText,

@@ -13,7 +13,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Artifact, InstalledRecord, Manifest, SignatureInfo } from '../../types.js';
 import { EXIT, MupError, isMupError } from '../../core/errors.js';
-import { loadConfig } from '../../core/config.js';
+import { allowInsecureHttp, loadConfig } from '../../core/config.js';
 import { homeDir, rootPaths } from '../../core/paths.js';
 import {
   getInstalled,
@@ -36,6 +36,14 @@ import { confirmAction } from '../confirm.js';
 import { createProgressReporter } from '../progress.js';
 import { hasOption, optionValue } from '../parser.js';
 import type { CommandContext, CommandOutcome } from '../types.js';
+
+function isPlainHttpUrl(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 import {
   fail,
   loadCandidates,
@@ -102,6 +110,8 @@ function diskVersionOf(id: string, record: InstalledRecord, stderrLines: string[
 
 export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
   const root = ctx.root;
+  const config = loadConfig(root).config;
+  const allowHttp = allowInsecureHttp(config);
   const repoFilter = optionValue(ctx.args, 'repo');
   const noBackup = hasOption(ctx.args, 'no-backup');
   const allowSignatureChange = hasOption(ctx.args, 'allow-signature-change');
@@ -163,6 +173,7 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
         hostArch: arch,
         osVersion,
         phase: 'install',
+        allowInsecureArtifacts: allowHttp,
       });
     } catch (err) {
       if (isMupError(err)) {
@@ -207,6 +218,11 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
         ),
       );
       continue;
+    }
+    if (allowHttp && isPlainHttpUrl(artifact.url)) {
+      stderrLines.push(
+        'warning: ' + id + ' downloads over plain HTTP (allowed by config security.allowInsecureHttp); integrity is still checked against the manifest sha256',
+      );
     }
     plans.push({ id, from: diskVersion, to: manifest.version, record, manifest, artifact, targetDir, targetPath, source: candidate.source });
   }
@@ -301,6 +317,7 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
           home,
           root,
           force: true,
+          allowInsecureHttp: allowHttp,
           onProgress: (event) => progress.event(event),
         });
         progress.finish();

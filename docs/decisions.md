@@ -265,3 +265,21 @@
 **理由**：SEA 是 Node 官方方案，与现有「TypeScript + Node + esbuild」零依赖工具链同构，不引入 Bun/Deno 新运行时与新的运行时差异；pkg 不再积极维护，Deno/Bun 需要额外适配层且改变运行时行为假设。已知代价：体积约 80 MB、仅构建目标平台（当前 darwin-x64，arm64 需 Apple Silicon runner）、ad-hoc 签名未公证（无 Apple Developer ID，首次运行需右键打开或 `xattr -d com.apple.quarantine`）。
 
 **影响**：README 新增「二进制安装（可选）」小节；release-notes §10.7；src/index.ts 需保持无 top-level await（SEA 入口限制）；测试 `tests/sea/build.test.ts` 静态校验产物与签名。
+
+
+---
+
+## D19 明文 HTTP artifact 需显式 opt-in（2026-12-07）
+
+**背景**：用户要建个人源，artifact 放在家庭内网自建 nginx CDN（`http://192.168.1.2:8090/artifacts/`）。P0 的 A9/V5 规定 artifact 只接受 https:// 与 file://，`install` 遇到 http 直接退出码 7；内网自建服务上 TLS 成本与维护负担都不值得，但默认放开又会削弱「默认安全」的承诺。
+
+**决定**：
+1. `config.json` 新增可选字段 `security.allowInsecureHttp`（boolean，默认 false，`validateConfig` 校验类型）。
+2. 为 true 时：`install`/`upgrade` 的 manifest 校验传入 `allowInsecureArtifacts`（V5 不再拦 http），下载器允许 http 起始 URL 与 https→http 重定向；`show` 同样按开关展示。为 false 时行为与 P0 完全一致（退出码 7）。
+3. 无论开关如何：manifest 仍须来自 https 源或本地目录源（源解析规则未变）；下载后必须通过 Manifest 的 `sha256`（不匹配退出码 4）；arch/os 校验、签名记录、quarantine 保留都不变。
+4. 走明文 http 安装时 stderr 打印 `warning: <id> downloads over plain HTTP (allowed by config security.allowInsecureHttp); integrity is still checked against the manifest sha256`。
+
+**理由**：manifest 由 GitHub HTTPS 提供，artifact 内容由 sha256 绑定，http 传输被篡改会被校验拒绝；风险主要是内容保密与元数据泄露，对内网 CDN 可接受。opt-in 使默认行为保持 P0 的安全语义。
+
+**影响**：`src/types.ts`（Config.security）、`src/core/config.ts`（校验 + `allowInsecureHttp()`）、`src/platform/download.ts`（`allowHttp`）、`src/platform/install.ts`（`allowInsecureHttp`）、`src/cli/commands/{install,upgrade,show}.ts`；测试 +3（257 项）；README 新增「个人源」小节；个人源示例仓库 [Melieahs/mup-personal](https://github.com/Melieahs/mup-personal)。
+

@@ -38,6 +38,24 @@ function diskVersionOf(recordPath: string, recordVersion: string): string {
   return readBundleInfo(recordPath).version ?? recordVersion;
 }
 
+/**
+ * Render a header + data rows with column widths that grow with the content
+ * (a long version such as 158.0.8127.108 must not glue itself to the next
+ * column). minWidths keeps the historical column spacing for short values;
+ * the last column is never padded so rows carry no trailing spaces.
+ */
+function formatTable(rows: string[][], minWidths: number[]): string[] {
+  const widths = (rows[0] ?? []).map((_, i) => minWidths[i] ?? 0);
+  for (const row of rows) {
+    row.forEach((cell, i) => {
+      widths[i] = Math.max(widths[i] ?? 0, cell.length);
+    });
+  }
+  return rows.map((row) =>
+    row.map((cell, i) => (i === row.length - 1 ? cell : cell.padEnd(widths[i] + 2))).join(''),
+  );
+}
+
 function runListUpgradable(ctx: CommandContext): CommandOutcome {
   const root = ctx.root;
   const state = loadState(root);
@@ -65,11 +83,16 @@ function runListUpgradable(ctx: CommandContext): CommandOutcome {
   if (rows.length === 0) {
     lines.push('No packages are upgradable.');
   } else {
-    lines.push('Package'.padEnd(24) + 'Installed'.padEnd(14) + 'Available'.padEnd(14) + 'Status'.padEnd(11) + 'Source');
+    lines.push(
+      ...formatTable(
+        [
+          ['Package', 'Installed', 'Available', 'Status', 'Source'],
+          ...rows.map((row) => [row.id, row.installed, row.available, row.status, row.source]),
+        ],
+        [24, 14, 14, 11, 0],
+      ),
+    );
     for (const row of rows) {
-      lines.push(
-        row.id.padEnd(24) + row.installed.padEnd(14) + row.available.padEnd(14) + row.status.padEnd(11) + row.source,
-      );
       if (row.status === 'held') {
         stderrLines.push('note: ' + row.id + ' is held at ' + row.installed + ' (run "mup unhold ' + row.id + '")');
       }
@@ -116,9 +139,16 @@ export function runList(ctx: CommandContext): CommandOutcome {
   if (rows.length === 0) {
     lines.push('No packages installed.');
   } else {
-    lines.push('Package'.padEnd(24) + 'Version'.padEnd(14) + 'Status'.padEnd(11) + 'Source');
+    lines.push(
+      ...formatTable(
+        [
+          ['Package', 'Version', 'Status', 'Source'],
+          ...rows.map((row) => [row.id, row.version, row.status, row.source]),
+        ],
+        [24, 14, 11, 0],
+      ),
+    );
     for (const row of rows) {
-      lines.push(row.id.padEnd(24) + row.version.padEnd(14) + row.status.padEnd(11) + row.source);
       if (row.status === 'missing') {
         stderrLines.push('warning: ' + row.id + ' is recorded but missing at its install path');
       } else if (row.status === 'held') {

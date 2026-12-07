@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Artifact, Manifest } from '../../types.js';
 import { EXIT, MupError, isMupError } from '../../core/errors.js';
-import { loadConfig } from '../../core/config.js';
+import { allowInsecureHttp, loadConfig } from '../../core/config.js';
 import { expandTilde, homeDir, isUnder, rootPaths } from '../../core/paths.js';
 import { getInstalled, loadState, saveState, setInstalled } from '../../core/state.js';
 import { loadManifest } from '../../core/manifest.js';
@@ -30,6 +30,14 @@ import type { CommandContext, CommandOutcome } from '../types.js';
 
 function shellQuote(value: string): string {
   return "'" + value.replace(/'/g, "'\\''") + "'";
+}
+
+function isPlainHttpUrl(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 export interface Candidate {
@@ -205,6 +213,8 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
   }
 
   const root = ctx.root;
+  const config = loadConfig(root).config;
+  const allowHttp = allowInsecureHttp(config);
   const candidates = loadCandidates(ctx, repoFilter);
   const state = loadState(root);
   const arch = hostArch();
@@ -269,6 +279,7 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
         hostArch: arch,
         osVersion,
         phase: 'install',
+        allowInsecureArtifacts: allowHttp,
       });
     } catch (err) {
       if (isMupError(err)) {
@@ -290,6 +301,11 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
       if (isMupError(err)) failed.push(fail(id, err.code, err.message));
       else failed.push(fail(id, EXIT.RUNTIME, (err as Error).message));
       continue;
+    }
+    if (allowHttp && isPlainHttpUrl(artifact.url)) {
+      stderrLines.push(
+        'warning: ' + id + ' downloads over plain HTTP (allowed by config security.allowInsecureHttp); integrity is still checked against the manifest sha256',
+      );
     }
     plans.push({ id, version: manifest.version, targetDir, targetPath, manifest, artifact });
   }
@@ -361,6 +377,7 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
           home,
           root,
           force: false,
+          allowInsecureHttp: allowHttp,
           onProgress: (event) => progress.event(event),
         });
         progress.finish();

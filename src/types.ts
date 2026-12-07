@@ -208,6 +208,12 @@ export interface Config {
   schemaVersion: 1;
   install: { dir: string; [key: string]: unknown };
   repos: RepoConfig[];
+  /**
+   * Security escape hatches. allowInsecureHttp lets a source serve artifacts
+   * over plain http (for example a LAN CDN): the manifest still comes from a
+   * trusted https source and the sha256 in it still protects integrity.
+   */
+  security?: { allowInsecureHttp?: boolean; [key: string]: unknown };
   [key: string]: unknown;
 }
 

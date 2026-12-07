@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  allowInsecureHttp,
   defaultConfig,
   installDirOf,
   loadConfig,
@@ -153,5 +154,20 @@ describe('installDirOf', () => {
       '/Users/tester/Applications',
     );
     expect(installDirOf({ ...defaultConfig(), install: { dir: '/tmp/apps' } })).toBe('/tmp/apps');
+  });
+});
+
+describe('security.allowInsecureHttp', () => {
+  it('defaults to false and reads a boolean opt-in', () => {
+    expect(allowInsecureHttp(defaultConfig())).toBe(false);
+    const config = { ...defaultConfig(), security: { allowInsecureHttp: true } };
+    expect(() => validateConfig(config)).not.toThrow();
+    expect(allowInsecureHttp(config)).toBe(true);
+  });
+
+  it('rejects a non-boolean allowInsecureHttp', () => {
+    expect(() =>
+      validateConfig({ ...defaultConfig(), security: { allowInsecureHttp: 'yes' } as never }),
+    ).toThrowError(MupError);
   });
 });

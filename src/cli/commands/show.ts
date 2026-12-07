@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Manifest } from '../../types.js';
 import { EXIT, MupError } from '../../core/errors.js';
-import { loadConfig } from '../../core/config.js';
+import { allowInsecureHttp, loadConfig } from '../../core/config.js';
 import { expandTilde, homeDir, isUnder, rootPaths } from '../../core/paths.js';
 import { getInstalled, loadState } from '../../core/state.js';
 import { loadManifest } from '../../core/manifest.js';
@@ -130,7 +130,11 @@ export async function runShow(ctx: CommandContext): Promise<CommandOutcome> {
   }
   if (manifestPath !== '' && existsSync(manifestPath)) {
     try {
-      manifest = loadManifest(manifestPath, { expectedId: id, home: homeDir() });
+      manifest = loadManifest(manifestPath, {
+        expectedId: id,
+        home: homeDir(),
+        allowInsecureArtifacts: allowInsecureHttp(loadConfig(root).config),
+      });
     } catch {
       manifest = null;
     }

@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FIXTURE_REPO, cliSandbox, makeNativeRepo, runMup } from './helpers.js';
 import type { CliSandbox, NativeRepo } from './helpers.js';
 
+/** Version comes from package.json so a release bump does not break tests. */
+const PKG_VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+
 let sb: CliSandbox;
 let repos: NativeRepo[];
 
@@ -30,7 +33,7 @@ describe('version and help', () => {
   it('prints mup, node and root versions without creating the data dir', () => {
     const result = run(['version']);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('mup 0.3.2');
+    expect(result.stdout).toContain('mup ' + PKG_VERSION);
     expect(result.stdout).toContain('root ' + sb.root);
     expect(existsSync(sb.root)).toBe(false);
   });
@@ -42,7 +45,7 @@ describe('version and help', () => {
     expect(payload.ok).toBe(true);
     expect(payload.command).toBe('version');
     const data = payload.data as Record<string, unknown>;
-    expect(data.mupVersion).toBe('0.3.2');
+    expect(data.mupVersion).toBe(PKG_VERSION);
     expect(data.dataDir).toBe(sb.root);
     expect(String(data.nodeVersion)).not.toMatch(/^v/);
   });
@@ -234,7 +237,7 @@ describe('platform gate and repo list (B17, A54)', () => {
   it('B17: MUP_FORCE_PLATFORM=darwin keeps working on macOS', () => {
     const result = runMup(['version'], { env: { ...sb.env, MUP_FORCE_PLATFORM: 'darwin' } });
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('mup 0.3.2');
+    expect(result.stdout).toContain('mup ' + PKG_VERSION);
   });
 
   it('A54: repo list shows a type column per source', () => {

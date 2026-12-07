@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-**当前版本 0.3.2**（P0 于 v0.1.0 交付并验证），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。**v0.3 新增（P1 阶段一）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）、`hold`/`unhold`、`clean`、`autoremove`、`list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 [docs/decisions.md](docs/decisions.md) D17）。Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试全绿（30 文件 254 项，含 SEA 版本一致性断言，当前以 `npm test` 输出为准），端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/p1-test-report.md`](docs/p1-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
+**当前版本 0.4.0**（P0 于 v0.1.0 交付并验证），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。**v0.3 新增（P1 阶段一）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）、`hold`/`unhold`、`clean`、`autoremove`、`list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 [docs/decisions.md](docs/decisions.md) D17）。**v0.4 新增**：个人源（GitHub 托管索引 + 任意 artifact 服务器，含内网 HTTP CDN）、`security.allowInsecureHttp` 配置项（明文 http artifact 需显式开启，SHA-256 仍校验）、`list` 列宽自适应。Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试全绿（30 文件 257 项，含 SEA 版本一致性断言，当前以 `npm test` 输出为准），端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/p1-test-report.md`](docs/p1-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
 
 ## 安装
 
@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/Melieahs/mup/main/install.sh | sh
 | （无参数） | 自动：优先下载 Release 二进制，不可用时从源码构建 |
 | `--binary` | 强制下载 Release 二进制（要求存在对应架构的 release asset） |
 | `--source` | 强制从源码构建（本地 checkout，或下载 GitHub tarball 后构建） |
-| `--version <v>` | 指定 Release 版本，如 `--version 0.3.2`（二进制模式） |
+| `--version <v>` | 指定 Release 版本，如 `--version 0.4.0`（二进制模式） |
 | `--dir <path>` | 自定义安装目录（默认 `~/.local/bin`） |
 | `--force` | 覆盖已存在且不是 mup 的同名文件 |
 | `-h`, `--help` | 显示帮助 |
@@ -142,6 +142,28 @@ mup remove -y deskflow
 
 也接受完整仓库地址：`mup repo add https://github.com/deskflow/homebrew-tap`。解析失败或网络失败会保留上次成功副本并把源标记为 `state=error`；无法静态转换的 DSL（preflight/postflight、未识别的 artifact 等）记录在 Manifest 的 `unsupported` 中。已知限制：只支持 GitHub tap、每次 `update` 全量重转（无增量）、带 SLA 许可协议的 dmg 会自动回答 `Y`（见 [docs/decisions.md](docs/decisions.md) D16）。
 
+### 个人源（自己维护的包）
+
+除官方源与第三方 tap 之外，还可以维护一个完全属于自己的原生源：GitHub 仓库里放 `index.json` + `manifests/<id>.json`，artifact 放在任何可达位置（公共 https、自建对象存储、内网 CDN 均可）。示例仓库：[Melieahs/mup-personal](https://github.com/Melieahs/mup-personal)。
+
+```bash
+mup repo add https://raw.githubusercontent.com/Melieahs/mup-personal/main
+mup install -y chrome-discrete-gpu
+```
+
+artifact 放在内网 HTTP 服务（例如自建 nginx `http://192.168.1.2:8090/artifacts/`）时，mup 默认拒绝明文下载（退出码 7）。在 `~/.mup/config.json` 中显式信任后才会下载：
+
+```json
+{
+  "schemaVersion": 1,
+  "install": { "dir": "~/Applications" },
+  "repos": [],
+  "security": { "allowInsecureHttp": true }
+}
+```
+
+该开关只放宽 artifact 的传输协议：manifest 仍来自 https（或本地源），下载后仍按 Manifest 的 `sha256` 校验，不匹配即退出码 4；安装时 stderr 会打印一条 `warning: ... downloads over plain HTTP` 提示。内网 CDN 的搭建与文件布局见数据仓库 README。
+
 ### 自己生成官方源（发布端）
 
 官方源由 [`scripts/build-source.mjs`](scripts/build-source.mjs) 从 Cask JSON 批量转换生成，输出 mup 原生源布局（`manifests/<id>.json` + `index.json` + `upstream.json` + `conversion-report.json`）：
@@ -227,6 +249,8 @@ $MUP_ROOT/
 **v0.2 已实现**：HTTPS 软件源（`repo add <https:// URL>`、条件请求 + 失败保留旧副本、http 明文拒绝）、Cask 转换器 `mup-cask-convert`（独立零依赖 CLI，app/dmg/zip 语义，pkg 与 binary/manpage 自动 skip 并入报告）、官方源构建 `scripts/build-source.mjs`（确定性输出 + 只提交变化的 CI 模板）。
 
 **v0.3 已实现（P1 阶段一）**：`upgrade`（备份到 `backups/<id>/<version>`、失败自动回滚、held/self/disabled 跳过说明、TeamID 变化阻断 `--allow-signature-change` 覆盖、`--no-backup`）、`hold`/`unhold`（幂等）、`clean`、`autoremove`、`list --upgradable`（状态列 held）。错误路径（退出码 1/2/3/4/5/6）与锁冲突已在隔离环境实测（[`docs/p1-test-report.md`](docs/p1-test-report.md)）。
+
+**v0.4 已实现**：个人源（GitHub 托管索引 + 任意 artifact 服务器）、`security.allowInsecureHttp`（明文 http artifact 需显式开启，SHA-256 仍校验）、`list` 列宽自适应（长版本号不再与状态列粘连）。
 
 **不做**（详见 [`docs/p0-requirements.md`](docs/p0-requirements.md) §2 与 [`docs/cask-conversion.md`](docs/cask-conversion.md) §11）：
 
