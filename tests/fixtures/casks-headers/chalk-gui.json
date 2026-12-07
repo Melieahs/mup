@@ -1,0 +1,31 @@
+{
+  "token": "chalk-gui",
+  "full_token": "chalk-gui",
+  "tap": "homebrew/cask",
+  "name": [
+    "Chalk"
+  ],
+  "desc": "Color picker app",
+  "homepage": "https://example.com/chalk",
+  "url": "https://example.com/downloads/Chalk-1.4.0.zip",
+  "version": "1.4.0",
+  "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f9aa1b2c3d4e5f60718293a4b5c6d7e8f9a",
+  "url_specs": {
+    "user_agent": ":browser"
+  },
+  "artifacts": [
+    {
+      "app": [
+        "Chalk.app"
+      ]
+    }
+  ],
+  "depends_on": {
+    "macos": {
+      ">=": [
+        "10.15"
+      ]
+    }
+  },
+  "auto_updates": false
+}

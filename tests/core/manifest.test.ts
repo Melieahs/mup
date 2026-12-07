@@ -105,6 +105,27 @@ describe('loadManifest', () => {
     expect(err.reason).toContain('..');
   });
 
+  it('rejects wildcard purge and uninstall paths (V9 and the schema pattern)', () => {
+    const issues = checkManifestRules(
+      baseManifest({
+        purge: { paths: ['~/Library/Application Support/*'] },
+        uninstall: { paths: ['~/Library/Caches/app?'] },
+      }),
+      { home },
+    );
+    const v9 = issues.filter((issue) => issue.rule === 'V9');
+    expect(v9).toHaveLength(2);
+    expect(v9.map((issue) => issue.detail).join(' ')).toContain('wildcards are not supported');
+
+    const schemaIssues = checkManifest(
+      baseManifest({ purge: { paths: ['~/Library/Application Support/*'] } }),
+      { home },
+    );
+    expect(
+      schemaIssues.some((issue) => issue.rule === 'V2' && issue.detail.includes('purge.paths[0]')),
+    ).toBe(true);
+  });
+
   it('rejects an id that does not match the index entry', () => {
     const err = expectMupError(() => load('valid.json', 'something-else'));
     expect(err.code).toBe(1);

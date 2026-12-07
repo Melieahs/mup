@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "8bitdo-ultimate-software-v2",
+  "name": "8BitDo Ultimate Software V2",
+  "version": "1.0.22",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "https://support.8bitdo.com/bd-uploads/files/ultimate_soft/8BitDo_Ultimate_Software_V2_macOS_V1.0.22.zip",
+      "arch": [
+        "universal"
+      ],
+      "bundleName": "8BitDo Ultimate Software V2.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications",
+        "target": "8BitDo Ultimate Software V2.app"
+      },
+      "sha256": "18a2504461ffbf8deb3ac0e5cba487cd2dd44d369183ed7378488fe1c065e1b3"
+    }
+  ],
+  "upstream": {
+    "source": "homebrew-cask",
+    "ref": "8bitdo-ultimate-software-v2",
+    "url": "https://formulae.brew.sh/api/cask/8bitdo-ultimate-software-v2.json",
+    "syncedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "update": {
+    "strategy": "managed"
+  },
+  "unsupported": [],
+  "provenance": {
+    "converter": {
+      "name": "mup-cask-convert",
+      "version": "1.0.0",
+      "protocol": 2
+    },
+    "convertedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "description": "Control every piece of your controller",
+  "homepage": "https://app.8bitdo.com/Ultimate-Software-V2/",
+  "os": {
+    "min": "12"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "token": "apache-directory-studio",
+  "full_token": "apache-directory-studio",
+  "tap": "homebrew/cask",
+  "name": [
+    "Apache Directory Studio"
+  ],
+  "desc": "LDAP browser",
+  "homepage": "https://directory.apache.org/studio/",
+  "url": "https://downloads.apache.org/directory/studio/2.0.0/ApacheDirectoryStudio-2.0.0-macosx.cocoa.x86_64",
+  "container": "tar.gz",
+  "version": "2.0.0",
+  "sha256": "b2c3d4e5f60718293a4b5c6d7e8f9aa1b2c3d4e5f60718293a4b5c6d7e8f9aa1",
+  "artifacts": [
+    {
+      "app": [
+        "ApacheDirectoryStudio.app"
+      ]
+    }
+  ],
+  "depends_on": {
+    "macos": {
+      ">=": [
+        "10.14"
+      ]
+    }
+  },
+  "auto_updates": false
+}

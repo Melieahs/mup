@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "4k-stogram",
+  "name": "4K Stogram",
+  "version": "4.9.0",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "dmg",
+      "url": "https://dl.4kdownload.com/app/4kstogram_4.9.0_x64.dmg",
+      "arch": [
+        "x86_64"
+      ],
+      "bundleName": "4K Stogram.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications",
+        "target": "4K Stogram.app"
+      },
+      "sha256": "a30e5cf391cc86bd04c7318be6a83ea4aebe8034b41e20bc07ad57d769845fa6"
+    }
+  ],
+  "upstream": {
+    "source": "homebrew-cask",
+    "ref": "4k-stogram",
+    "url": "https://formulae.brew.sh/api/cask/4k-stogram.json",
+    "syncedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "update": {
+    "strategy": "self"
+  },
+  "unsupported": [],
+  "provenance": {
+    "converter": {
+      "name": "mup-cask-convert",
+      "version": "1.0.0",
+      "protocol": 2
+    },
+    "convertedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "description": "Download Instagram photos, accounts, hashtags and locations",
+  "homepage": "https://www.4kdownload.com/products/product-stogram"
+}

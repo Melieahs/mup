@@ -325,6 +325,7 @@ async function probeFormat(url) {
     if (contentType.includes('x-apple-diskimage')) return 'dmg';
     if (contentType.includes('zip')) return 'zip';
     if (contentType.includes('x-newton-compatible-pkg')) return 'pkg';
+    if (contentType.includes('x-tar') || contentType.includes('gzip') || contentType.includes('bzip2') || contentType.includes('x-xz')) return 'tar';
     if (contentType.includes('octet-stream') && url.split(/[?#]/)[0].toLowerCase().endsWith('.pkg')) return 'pkg';
     return null;
   } catch {

@@ -1,11 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_REPO, cliSandbox, makeNativeRepo, runMup } from './helpers.js';
 import type { CliSandbox, NativeRepo } from './helpers.js';
 
 /** Version comes from package.json so a release bump does not break tests. */
 const PKG_VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+
+// These tests spawn the CLI several times each; the 5s default is too tight on a loaded machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 let sb: CliSandbox;
 let repos: NativeRepo[];
@@ -50,12 +53,13 @@ describe('version and help', () => {
     expect(String(data.nodeVersion)).not.toMatch(/^v/);
   });
 
-  it('shows the command table including repo but not purge', () => {
+  it('shows the command table including repo and purge', () => {
     const result = run(['help']);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('repo');
     expect(result.stdout).toContain('install');
-    expect(result.stdout).not.toContain('purge');
+    expect(result.stdout).toContain('purge');
+    expect(result.stdout).toContain('doctor');
     expect(existsSync(sb.root)).toBe(false);
   });
 
@@ -102,7 +106,7 @@ describe('usage errors', () => {
   });
 
   it('reports commands outside P0/P1 with exit 7', () => {
-    const result = run(['purge']);
+    const result = run(['converter']);
     expect(result.status).toBe(7);
     expect(result.stderr).toContain('未实现');
   });

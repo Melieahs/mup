@@ -14,7 +14,7 @@ import { readBundleInfo, checkSignature } from './bundle.js';
 import { appIsRunning } from './proc.js';
 import { copyApp, ensureDir, isWritable, pathExists, rmRf } from './fsx.js';
 
-const SUPPORTED_FORMATS = ['zip', 'dmg'] as const;
+const SUPPORTED_FORMATS = ['zip', 'dmg', 'tar'] as const;
 
 export interface InstallPlanSummary {
   id: string;
@@ -78,7 +78,8 @@ export interface InstallOutcome {
 }
 
 function cacheFileName(id: string, version: string, format: Artifact['format']): string {
-  const ext = format === 'dmg' ? 'dmg' : 'zip';
+  const ext =
+    format === 'dmg' ? 'dmg' : format === 'tar' ? 'tar' : 'zip';
   return id + '-' + version + '.' + ext;
 }
 
@@ -103,17 +104,12 @@ function withRestoreNote(err: unknown, keptAt: string | null): unknown {
 function assertSupported(artifact: Artifact, id: string, allowInsecureHttp = false): void {
   if (artifact.type === 'pkg' || artifact.format === 'pkg') {
     throw new MupError(EXIT.UNSUPPORTED, 'pkg install is not supported yet', {
-      reason: id + ' publishes a pkg artifact; P0 installs app artifacts (zip/dmg)',
-    });
-  }
-  if (artifact.format === 'tar') {
-    throw new MupError(EXIT.UNSUPPORTED, 'unsupported artifact format: tar', {
-      reason: 'P0 installs zip and dmg artifacts only',
+      reason: id + ' publishes a pkg artifact; P0 installs app artifacts (zip/dmg/tar)',
     });
   }
   if (!(SUPPORTED_FORMATS as readonly string[]).includes(artifact.format)) {
     throw new MupError(EXIT.UNSUPPORTED, 'unsupported artifact format: ' + artifact.format, {
-      reason: 'P0 installs zip and dmg artifacts only',
+      reason: 'P0 installs zip, dmg and tar artifacts only',
     });
   }
   let parsed: URL;
@@ -241,6 +237,7 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
     await acquireArtifact(req.artifact.url, cacheFile, {
       id: req.id,
       allowHttp: req.allowInsecureHttp === true,
+      ...(req.artifact.headers !== undefined ? { headers: { ...req.artifact.headers } } : {}),
       ...(req.onProgress !== undefined
         ? { onProgress: (progress: { received: number; total?: number }) => req.onProgress?.({ phase: 'download', ...progress }) }
         : {}),
@@ -359,6 +356,12 @@ export interface RemoveOutcome {
   id: string;
   version: string;
   path: string;
+  /**
+   * True when the bundle was already gone: the stale installed.json record was
+   * dropped and no file was deleted. Callers test this field instead of
+   * matching the human warning text.
+   */
+  alreadyMissing: boolean;
   warnings: string[];
   dryRun: boolean;
   actions: string[];
@@ -404,8 +407,17 @@ export function removePackage(req: RemoveRequest): RemoveOutcome {
   }
   const actions = ['remove ' + targetPath, 'remove installed.json record for ' + req.id];
   const warnings: string[] = [];
+  const alreadyMissing = !pathExists(targetPath);
   if (req.dryRun) {
-    return { id: req.id, version: record.version, path: targetPath, warnings, dryRun: true, actions };
+    return {
+      id: req.id,
+      version: record.version,
+      path: targetPath,
+      alreadyMissing,
+      warnings,
+      dryRun: true,
+      actions,
+    };
   }
   const running = appIsRunning(targetPath);
   if (running.running) {
@@ -413,7 +425,7 @@ export function removePackage(req: RemoveRequest): RemoveOutcome {
       reason: 'mup never terminates a running application (Q7)',
     });
   }
-  if (pathExists(targetPath)) {
+  if (!alreadyMissing) {
     try {
       rmSync(targetPath, { recursive: true, force: false });
     } catch (err) {
@@ -429,5 +441,13 @@ export function removePackage(req: RemoveRequest): RemoveOutcome {
   }
   const next = removeInstalled(state, req.id);
   if (next !== null) saveState(next, root);
-  return { id: req.id, version: record.version, path: targetPath, warnings, dryRun: false, actions };
+  return {
+    id: req.id,
+    version: record.version,
+    path: targetPath,
+    alreadyMissing,
+    warnings,
+    dryRun: false,
+    actions,
+  };
 }

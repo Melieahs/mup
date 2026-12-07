@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "4k-tokkit",
+  "name": "4K Tokkit",
+  "version": "26.0.1",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "dmg",
+      "url": "https://dl.4kdownload.com/app/4ktokkit_26.0.1_x64.dmg",
+      "arch": [
+        "x86_64"
+      ],
+      "bundleName": "4K Tokkit.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications",
+        "target": "4K Tokkit.app"
+      },
+      "sha256": "57b5348cc01b6624bec6d7c73ff9a01a821cd440cf48886d068134a0b7a9df0a"
+    }
+  ],
+  "upstream": {
+    "source": "homebrew-cask",
+    "ref": "4k-tokkit",
+    "url": "https://formulae.brew.sh/api/cask/4k-tokkit.json",
+    "syncedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "update": {
+    "strategy": "managed"
+  },
+  "unsupported": [],
+  "provenance": {
+    "converter": {
+      "name": "mup-cask-convert",
+      "version": "1.0.0",
+      "protocol": 2
+    },
+    "convertedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "description": "Download TikTok videos and accounts",
+  "homepage": "https://www.4kdownload.com/products/tokkit/17",
+  "os": {
+    "min": "12"
+  }
+}

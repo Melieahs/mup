@@ -1,0 +1,31 @@
+{
+  "token": "url-specs-unknown",
+  "full_token": "url-specs-unknown",
+  "tap": "homebrew/cask",
+  "name": [
+    "Unknown Specs"
+  ],
+  "desc": "url_specs with an unsupported key",
+  "homepage": "https://example.com/unknown",
+  "url": "https://example.com/unknown/Unknown-1.0.0.dmg",
+  "version": "1.0.0",
+  "sha256": "d4e5f60718293a4b5c6d7e8f9aa1b2c3d4e5f60718293a4b5c6d7e8f9aa1b2c3",
+  "url_specs": {
+    "cookies": "session-cookie-string"
+  },
+  "artifacts": [
+    {
+      "app": [
+        "Unknown.app"
+      ]
+    }
+  ],
+  "depends_on": {
+    "macos": {
+      ">=": [
+        "11"
+      ]
+    }
+  },
+  "auto_updates": false
+}

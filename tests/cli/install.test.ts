@@ -55,7 +55,7 @@ describe('install', () => {
     const again = run(['install', 'hello-cli', '-y']);
     expect(again.status).toBe(0);
     expect(again.stdout).toContain('已安装');
-  });
+  }, 30_000);
 
   it('performs a dry run without touching the disk', () => {
     const result = run(['install', 'hello-cli', '--dry-run', '--json']);
@@ -67,7 +67,7 @@ describe('install', () => {
     expect(data.dryRun).toBe(true);
     expect(existsSync(appPath())).toBe(false);
     expect(existsSync(path.join(sb.root, 'state', 'installed.json'))).toBe(false);
-  });
+  }, 30_000);
 
   it('emits a JSON envelope on success', () => {
     const result = run(['install', 'hello-cli', '--json']);
@@ -76,7 +76,7 @@ describe('install', () => {
     expect(payload.command).toBe('install');
     const data = payload.data as Record<string, unknown>;
     expect(JSON.stringify(data)).toContain('hello-cli');
-  });
+  }, 30_000);
 
   it('exits 7 for pkg artifacts', () => {
     const pkgRepo = makeNativeRepo({ id: 'pkg-app', artifactType: 'pkg' });
@@ -89,12 +89,12 @@ describe('install', () => {
     } finally {
       pkgRepo.cleanup();
     }
-  });
+  }, 30_000);
 
   it('exits 3 for an unknown repository', () => {
     const result = run(['install', 'hello-cli', '--repo', 'nope', '-y']);
     expect(result.status).toBe(3);
-  });
+  }, 30_000);
 
   it('exits 6 when another process holds the lock', () => {
     const lock = acquireLock('test', sb.root);
@@ -107,7 +107,7 @@ describe('install', () => {
       lock.release();
     }
     expect(run(['install', 'hello-cli', '-y']).status).toBe(0);
-  });
+  }, 30_000);
 });
 
 describe('remove', () => {
@@ -125,13 +125,13 @@ describe('remove', () => {
     const list = run(['list']);
     expect(list.stdout).not.toContain('hello-cli');
     expect(run(['remove', 'hello-cli', '-y']).status).toBe(3);
-  });
+  }, 30_000);
 
   it('keeps the app when the confirmation is declined by EOF', () => {
     const result = run(['remove', 'hello-cli'], '');
     expect(result.status).toBe(5);
     expect(existsSync(appPath())).toBe(true);
-  });
+  }, 30_000);
 
   it('performs a dry run without deleting anything', () => {
     const result = run(['remove', 'hello-cli', '--dry-run', '--json']);
@@ -140,5 +140,5 @@ describe('remove', () => {
     const data = payload.data as Record<string, unknown>;
     expect(data.dryRun).toBe(true);
     expect(existsSync(appPath())).toBe(true);
-  });
+  }, 30_000);
 });

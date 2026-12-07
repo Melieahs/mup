@@ -101,6 +101,12 @@ describe('isUnsafePath', () => {
     }
   });
 
+  it('rejects a bare ~ but keeps ~/ paths safe', () => {
+    expect(isUnsafePath('~')).toBe(true);
+    expect(isUnsafePath('~/.ssh')).toBe(false);
+    expect(isUnsafePath('~/Library/Application Support/Hello')).toBe(false);
+  });
+
   it('accepts ordinary home locations', () => {
     for (const candidate of [
       '~/Library/Application Support/Hello Zip',

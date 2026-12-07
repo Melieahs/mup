@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "a-better-finder-attributes",
+  "name": "A Better Finder Attributes",
+  "version": "7.56",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "zip",
+      "url": "https://www.publicspace.net/download/signedABFA7.zip",
+      "arch": [
+        "universal"
+      ],
+      "bundleName": "A Better Finder Attributes 7.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications",
+        "target": "A Better Finder Attributes 7.app"
+      },
+      "sha256": "50524c450a11be019c8933059a9b77f203a27754f4bd1cde0d1d7b3e3be47652"
+    }
+  ],
+  "upstream": {
+    "source": "homebrew-cask",
+    "ref": "a-better-finder-attributes",
+    "url": "https://formulae.brew.sh/api/cask/a-better-finder-attributes.json",
+    "syncedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "update": {
+    "strategy": "self"
+  },
+  "unsupported": [],
+  "provenance": {
+    "converter": {
+      "name": "mup-cask-convert",
+      "version": "1.0.0",
+      "protocol": 2
+    },
+    "convertedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "description": "File and photo tweaking tool",
+  "homepage": "https://www.publicspace.net/ABetterFinderAttributes/",
+  "os": {
+    "min": "15"
+  }
+}

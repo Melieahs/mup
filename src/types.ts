@@ -40,6 +40,14 @@ export interface Artifact {
   bundleId?: string;
   /** e.g. "Firefox.app"; required by schema when type is "app". */
   bundleName?: string;
+  /**
+   * Extra HTTP request headers for https downloads (t40). Keys are restricted
+   * to user-agent/referer by the schema; file:// acquisition ignores them.
+   */
+  headers?: {
+    'user-agent'?: string;
+    referer?: string;
+  };
   install: ArtifactInstall;
 }
 

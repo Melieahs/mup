@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "010-editor",
+  "name": "010 Editor",
+  "version": "17.0.2",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "dmg",
+      "url": "https://download.sweetscape.com/010EditorMac64Installer17.0.2.dmg",
+      "arch": [
+        "x86_64"
+      ],
+      "bundleName": "010 Editor.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications",
+        "target": "010 Editor.app"
+      },
+      "sha256": "1869bf4743a6bd2b3d0c3d76a9f98322947ffe7ada40dcbc8bb365f43285d0f4"
+    }
+  ],
+  "upstream": {
+    "source": "homebrew-cask",
+    "ref": "010-editor",
+    "url": "https://formulae.brew.sh/api/cask/010-editor.json",
+    "syncedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "update": {
+    "strategy": "managed"
+  },
+  "unsupported": [],
+  "provenance": {
+    "converter": {
+      "name": "mup-cask-convert",
+      "version": "1.0.0",
+      "protocol": 2
+    },
+    "convertedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "description": "Text editor",
+  "homepage": "https://www.sweetscape.com/"
+}

@@ -195,12 +195,22 @@ export function checkManifestRules(value: unknown, opts: ManifestCheckOptions = 
   uninstallPaths.forEach((entry, index) => {
     if (isUnsafePath(entry)) {
       issues.push({ rule: 'V9', detail: 'uninstall.paths[' + index + ']: unsafe path "' + entry + '"' });
+    } else if (entry.includes('*') || entry.includes('?')) {
+      issues.push({
+        rule: 'V9',
+        detail: 'uninstall.paths[' + index + ']: wildcards are not supported ("' + entry + '")',
+      });
     }
   });
   const purgePaths = asStringArray(manifest.purge?.paths);
   purgePaths.forEach((entry, index) => {
     if (isUnsafePath(entry)) {
       issues.push({ rule: 'V9', detail: 'purge.paths[' + index + ']: unsafe path "' + entry + '"' });
+    } else if (entry.includes('*') || entry.includes('?')) {
+      issues.push({
+        rule: 'V9',
+        detail: 'purge.paths[' + index + ']: wildcards are not supported ("' + entry + '")',
+      });
     }
   });
 

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "4k-video-downloader-plus",
+  "name": "4K Video Downloader Plus",
+  "version": "26.4.1",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "dmg",
+      "url": "https://dl.4kdownload.com/app/4kvideodownloaderplus_26.4.1_x64.dmg",
+      "arch": [
+        "x86_64"
+      ],
+      "bundleName": "4K Video Downloader+.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications",
+        "target": "4K Video Downloader+.app"
+      },
+      "sha256": "4189c83e40136b0a81c13643e591492dde584df3b9b7e278dc0ea98a582ce86a"
+    }
+  ],
+  "upstream": {
+    "source": "homebrew-cask",
+    "ref": "4k-video-downloader+",
+    "url": "https://formulae.brew.sh/api/cask/4k-video-downloader%2B.json",
+    "syncedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "update": {
+    "strategy": "managed"
+  },
+  "unsupported": [],
+  "provenance": {
+    "converter": {
+      "name": "mup-cask-convert",
+      "version": "1.0.0",
+      "protocol": 2
+    },
+    "convertedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "description": "Free video downloader",
+  "homepage": "https://www.4kdownload.com/products/videodownloader",
+  "os": {
+    "min": "12"
+  },
+  "notes": "token: 4k-video-downloader+"
+}

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "115browser",
+  "name": "115Browser",
+  "version": "36.0.1",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "dmg",
+      "url": "https://down.115.com/client/mac/115br_v36.0.1_x64.dmg",
+      "arch": [
+        "x86_64"
+      ],
+      "bundleName": "115Browser.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications",
+        "target": "115Browser.app"
+      },
+      "sha256": "2f2138fe7f2971c1a8070d80511a3ffd5897964dffa8f0f412761d1c56886f43"
+    }
+  ],
+  "upstream": {
+    "source": "homebrew-cask",
+    "ref": "115browser",
+    "url": "https://formulae.brew.sh/api/cask/115browser.json",
+    "syncedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "update": {
+    "strategy": "self"
+  },
+  "unsupported": [],
+  "provenance": {
+    "converter": {
+      "name": "mup-cask-convert",
+      "version": "1.0.0",
+      "protocol": 2
+    },
+    "convertedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "description": "Web browser",
+  "homepage": "https://pc.115.com/browser.html#mac",
+  "notes": "aliases: 115浏览器"
+}

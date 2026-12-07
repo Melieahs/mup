@@ -84,8 +84,9 @@ export function isUnsafePath(candidate: string): boolean {
   if (typeof candidate !== 'string' || candidate.length === 0) return true;
   const rawSegments = candidate.split('/');
   if (rawSegments.includes('..')) return true;
-  // ~/Library/... and other home-relative paths are safe P0 purge targets.
-  if (candidate === '~' || candidate.startsWith('~/')) return false;
+  // ~/Library/... and other home-relative paths are safe P0 purge targets. A
+  // bare "~" is the home directory itself and must never pass as safe.
+  if (candidate.startsWith('~/')) return false;
   if (!candidate.startsWith('/')) return true;
   const normalized = path.posix.normalize(candidate);
   if (normalized === '/') return true;

@@ -145,9 +145,10 @@ export const manifestSchema = {
         "paths": {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[^*?]*$"
           },
-          "description": "要删除的路径（支持 ~ 前缀、末尾 * 通配）"
+          "description": "要删除的路径（支持 ~ 前缀；不支持通配符，含 * 或 ? 会被拒绝）"
         },
         "pkgReceipts": {
           "type": "array",
@@ -166,7 +167,8 @@ export const manifestSchema = {
         "paths": {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[^*?]*$"
           }
         },
         "trash": {
@@ -286,6 +288,21 @@ export const manifestSchema = {
         "bundleName": {
           "type": "string",
           "description": "如 Firefox.app"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "https 下载时随请求发送的头（t40）；file:// 忽略。发布顺序：官方源须在支持 headers 的客户端发布后再重新生成",
+          "properties": {
+            "user-agent": {
+              "type": "string",
+              "minLength": 1
+            },
+            "referer": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         },
         "install": {
           "type": "object",

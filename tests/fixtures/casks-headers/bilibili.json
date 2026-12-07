@@ -1,0 +1,31 @@
+{
+  "token": "bilibili",
+  "full_token": "bilibili",
+  "tap": "homebrew/cask",
+  "name": [
+    "bilibili"
+  ],
+  "desc": "Bilibili desktop client",
+  "homepage": "https://www.bilibili.com",
+  "url": "https://dl.hdslb.com/video/pack/bili_mac/bili_mac_1.0.0.dmg",
+  "version": "1.0.0",
+  "sha256": "7e1d9c5baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "url_specs": {
+    "referer": "https://www.bilibili.com"
+  },
+  "artifacts": [
+    {
+      "app": [
+        "bilibili.app"
+      ]
+    }
+  ],
+  "depends_on": {
+    "macos": {
+      ">=": [
+        "11"
+      ]
+    }
+  },
+  "auto_updates": false
+}

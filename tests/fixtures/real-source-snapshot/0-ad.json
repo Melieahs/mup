@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "0-ad",
+  "name": "0 A.D.",
+  "version": "0.28.0",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "dmg",
+      "url": "https://releases.wildfiregames.com/0ad-0.28.0-macos-x86_64.dmg",
+      "arch": [
+        "x86_64"
+      ],
+      "bundleName": "0 A.D..app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications",
+        "target": "0 A.D..app"
+      },
+      "sha256": "3d30cbafb293fb1178c08075ed8336d1dbfb1090d3702ada76092e85e9c4f076"
+    }
+  ],
+  "upstream": {
+    "source": "homebrew-cask",
+    "ref": "0-ad",
+    "url": "https://formulae.brew.sh/api/cask/0-ad.json",
+    "syncedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "update": {
+    "strategy": "managed"
+  },
+  "unsupported": [],
+  "provenance": {
+    "converter": {
+      "name": "mup-cask-convert",
+      "version": "1.0.0",
+      "protocol": 2
+    },
+    "convertedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "description": "Real-time strategy game",
+  "homepage": "https://play0ad.com/"
+}

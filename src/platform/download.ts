@@ -25,6 +25,11 @@ export interface AcquireOptions {
    * (security.allowInsecureHttp); the sha256 from the manifest still applies.
    */
   allowHttp?: boolean;
+  /**
+   * Extra request headers from the manifest artifact (t40). Only honored for
+   * https downloads; the file:// copy path ignores them.
+   */
+  headers?: Record<string, string>;
   /** Called while bytes are written; throttling is the caller's job. */
   onProgress?: (progress: DownloadProgress) => void;
 }
@@ -133,14 +138,22 @@ interface FetchResult {
   controller: AbortController;
 }
 
-async function fetchWithHttpsRedirects(start: URL, timeoutMs: number, label: string, allowHttp = false): Promise<FetchResult> {
+async function fetchWithHttpsRedirects(
+  start: URL,
+  timeoutMs: number,
+  label: string,
+  allowHttp = false,
+  headers?: Record<string, string>,
+): Promise<FetchResult> {
   let current = start;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response: Response;
     try {
-      response = await fetch(current, { redirect: 'manual', signal: controller.signal });
+      // Manifest headers (t40) are re-sent on every hop so that hosts behind
+      // redirects that filter on UA/referer keep working.
+      response = await fetch(current, { redirect: 'manual', signal: controller.signal, headers });
     } catch (err) {
       const name = (err as Error).name;
       if (controller.signal.aborted || name === 'TimeoutError' || name === 'AbortError') {
@@ -190,7 +203,13 @@ async function fetchWithHttpsRedirects(start: URL, timeoutMs: number, label: str
 async function downloadHttps(url: URL, destPath: string, opts: AcquireOptions): Promise<void> {
   const label = artifactLabel(url.toString(), opts.id);
   const timeoutMs = opts.timeoutMs ?? DOWNLOAD_TIMEOUT_MS;
-  const { response, controller } = await fetchWithHttpsRedirects(url, timeoutMs, label, opts.allowHttp === true);
+  const { response, controller } = await fetchWithHttpsRedirects(
+    url,
+    timeoutMs,
+    label,
+    opts.allowHttp === true,
+    opts.headers,
+  );
   if (!response.ok) {
     throw new MupError(EXIT.VERIFY, 'download failed for ' + label + ': HTTP ' + String(response.status), {
       reason: 'the server returned ' + String(response.status) + ' ' + response.statusText,

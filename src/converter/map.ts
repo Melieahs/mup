@@ -19,6 +19,7 @@ import {
 } from './variants.js';
 import type { CaskObject, ConvertOptions, ConvertedPackage, DownloadFormat } from './types.js';
 import { asString, isRecord, record, toArray } from './types.js';
+import { USER_AGENT_BROWSER, USER_AGENT_FAKE } from './constants.js';
 
 export const CONVERTER_NAME = 'mup-cask-convert';
 export const CONVERTER_VERSION = '1.0.0';
@@ -165,6 +166,97 @@ export function inferDownloadFormat(url: string): DownloadFormat | null {
   if (cleaned.endsWith('.appimage')) return null;
   if (/\.(tar\.gz|tgz|tar\.bz2|tar\.xz|tar)$/.test(cleaned)) return 'tar';
   return null;
+}
+
+/** Header keys a manifest artifact may carry (schema artifact.headers). */
+export interface HttpHeaderMap {
+  'user-agent'?: string;
+  referer?: string;
+}
+
+const SUPPORTED_URL_SPEC_KEYS = new Set(['user_agent', 'referer', 'container']);
+
+/**
+ * Normalize a cask `container` value (docs 4.7: container inference) into a
+ * DownloadFormat. Compressed tar variants all collapse to 'tar': BSD tar -xf
+ * auto-detects gzip/bzip2/xz, so the client does not need to distinguish them.
+ */
+export function normalizeContainer(raw: unknown): DownloadFormat | null {
+  if (typeof raw !== 'string') return null;
+  switch (raw.toLowerCase().trim()) {
+    case 'dmg':
+    case 'zip':
+    case 'pkg':
+      return raw.toLowerCase().trim() as DownloadFormat;
+    case 'tar':
+    case 'tar.gz':
+    case 'tgz':
+    case 'tar.bz2':
+    case 'tar.xz':
+    case 'gzip':
+    case 'bzip2':
+    case 'xz':
+      return 'tar';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Resolve container inference: cask top-level `container` first, then
+ * url_specs.container (docs 4.7). Returns null when neither names a format
+ * the P0 client can unpack.
+ */
+export function containerFormatOf(cask: CaskObject, urlSpecs: unknown): DownloadFormat | null {
+  const fromCask = normalizeContainer(cask.container);
+  if (fromCask !== null) return fromCask;
+  if (isRecord(urlSpecs)) return normalizeContainer(urlSpecs.container);
+  return null;
+}
+
+/**
+ * Translate cask url_specs into manifest artifact.headers (t40).
+ * Only user_agent/referer are expressible; any other key stays a blocker so
+ * nothing is silently dropped. ':browser' and ':fake' map to the fixed
+ * constants in constants.ts; a concrete UA string passes through unchanged.
+ */
+export function extractHttpHeaders(urlSpecs: unknown): {
+  headers?: HttpHeaderMap;
+  unsupportedKeys: string[];
+} {
+  if (!isRecord(urlSpecs)) return { unsupportedKeys: [] };
+  const unsupportedKeys: string[] = [];
+  const headers: HttpHeaderMap = {};
+  for (const key of Object.keys(urlSpecs)) {
+    if (!SUPPORTED_URL_SPEC_KEYS.has(key)) {
+      unsupportedKeys.push(key);
+      continue;
+    }
+    if (key === 'container') continue; // consumed by containerFormatOf
+    const raw = urlSpecs[key];
+    if (key === 'user_agent') {
+      if (typeof raw !== 'string') {
+        unsupportedKeys.push(key);
+        continue;
+      }
+      const trimmed = raw.trim();
+      if (trimmed === ':browser') headers['user-agent'] = USER_AGENT_BROWSER;
+      else if (trimmed === ':fake') headers['user-agent'] = USER_AGENT_FAKE;
+      else if (trimmed !== '') headers['user-agent'] = trimmed;
+      else unsupportedKeys.push(key);
+    } else {
+      // referer: 'homebrew-cask' or a concrete URL string both pass through.
+      if (typeof raw !== 'string' || raw.trim() === '') {
+        unsupportedKeys.push(key);
+        continue;
+      }
+      headers.referer = raw;
+    }
+  }
+  return {
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
+    unsupportedKeys,
+  };
 }
 
 function manifestUrlForToken(token: string): string {
@@ -315,6 +407,13 @@ function collectZap(raw: unknown, bundleName: string | undefined): ZapInfo {
     const safe = isSafePurgePath(rawPath);
     if (!safe) {
       info.features.push({ feature: 'zap:unsafe-path', reason: '丢弃不安全路径 ' + rawPath });
+      continue;
+    }
+    // V9 rejects wildcard paths (the P0 client never expands them), so a cask
+    // zap entry such as /Library/Caches/com.google.SoftwareUpdate.* is dropped
+    // and reported as unsupported rather than emitted as an invalid manifest.
+    if (rawPath.includes('*') || rawPath.includes('?')) {
+      info.features.push({ feature: 'zap:wildcard', reason: '丢弃含通配符的路径 ' + rawPath });
       continue;
     }
     if (!info.paths.includes(rawPath)) info.paths.push(rawPath);
@@ -561,8 +660,12 @@ export function mapCask(input: MapInput): MapResult {
   features.push(...conflictFeatures(effective.conflicts_with));
 
   const urlSpecs = effective.url_specs;
-  if (isRecord(urlSpecs) && Object.keys(urlSpecs).length > 0) {
-    features.push({ feature: 'url_specs', reason: 'P0 不支持 url_specs，已排除该包' });
+  const headerResult = extractHttpHeaders(urlSpecs);
+  if (headerResult.unsupportedKeys.length > 0) {
+    features.push({
+      feature: 'url_specs',
+      reason: 'P0 不支持 url_specs 字段: ' + headerResult.unsupportedKeys.join(', ') + '，已排除该包',
+    });
   }
   if (Array.isArray(effective.rename) && effective.rename.length > 0) {
     features.push({ feature: 'rename', reason: 'P0 不支持安装时重命名' });
@@ -580,7 +683,7 @@ export function mapCask(input: MapInput): MapResult {
   let unsupported = dedupeFeatures(features);
   let unsupportedNames = [...new Set(unsupported.map((entry) => entry.feature))].sort();
 
-  if (isRecord(urlSpecs) && Object.keys(urlSpecs).length > 0) {
+  if (headerResult.unsupportedKeys.length > 0) {
     return { status: 'skipped', reason: 'url_specs-unsupported', package: {
       token, id, status: 'skipped', reason: 'url_specs-unsupported', variant: variantLabel, unsupported: unsupportedNames,
     } };
@@ -641,18 +744,18 @@ export function mapCask(input: MapInput): MapResult {
 
   const strategy = effective.auto_updates === true ? 'self' : shaInfo.sha256 !== undefined ? 'managed' : 'manual';
   const hintedFormat = formatFromHints(url, options.formatHints);
-  const format = hintedFormat ?? inferDownloadFormat(url);
+  // Container inference order (t40 / docs 4.7): explicit --format-hints, then
+  // the cask container/url_specs.container field, then the URL suffix. The
+  // build-source CI probe still resolves extension-less URLs via HEAD.
+  const format = hintedFormat ?? containerFormatOf(effective, urlSpecs) ?? inferDownloadFormat(url);
   if (format === null) {
     // The download container is part of the install contract: without it the
     // install engine cannot decide between dmg/zip handling (docs 4.7).
-    return failed('unknown-format: cannot infer download container from url (add --format-hints)');
+    return failed('unknown-format: cannot infer download container from url (add --format-hints or a container field)');
   }
   if (format === 'pkg') {
     // A pkg download with an app artifact is contradictory; never fake it.
     return failed('invalid-artifact: pkg download with app artifact');
-  }
-  if (format === 'tar') {
-    return failed('unsupported-format: tar download with app artifact');
   }
 
   const { name, aliases } = manifestName(effective, id);
@@ -685,6 +788,10 @@ export function mapCask(input: MapInput): MapResult {
   };
   if (shaInfo.sha256 !== undefined) artifact.sha256 = shaInfo.sha256;
   if (uninstall.bundleIds.length > 0) artifact.bundleId = uninstall.bundleIds[0];
+  // Download headers from url_specs (t40); the https client sends them, file://
+  // ignores them. Release note: publish official sources only after the
+  // headers-aware client ships (constants.ts).
+  if (headerResult.headers !== undefined) artifact.headers = headerResult.headers;
 
   const update: ManifestUpdate = { strategy };
   const uninstallField: ManifestUninstall = {};

@@ -1,16 +1,18 @@
 /**
- * Command registry: P0 commands (implemented) plus recognized-but-unsupported
+ * Command registry: implemented commands plus recognized-but-unsupported
  * commands (exit 7 with an explicit hint, never silently missing). Help output
- * only lists implemented commands (A04: purge must not appear).
+ * only lists implemented commands (purge was promoted from "planned for P2").
  */
 
 import type { CommandSpec } from './types.js';
 import { runAutoremove } from './commands/autoremove.js';
 import { runClean } from './commands/clean.js';
+import { runDoctor } from './commands/doctor.js';
 import { runHelp } from './commands/help.js';
 import { runHold, runUnhold } from './commands/hold.js';
 import { runInstall } from './commands/install.js';
 import { runList } from './commands/list.js';
+import { runPurge } from './commands/purge.js';
 import { runRemove } from './commands/remove.js';
 import { runRepo } from './commands/repo.js';
 import { runSearch } from './commands/search.js';
@@ -20,8 +22,6 @@ import { runUpgrade } from './commands/upgrade.js';
 import { runVersion } from './commands/version.js';
 
 const UNSUPPORTED: CommandSpec[] = [
-  ['purge', 'Remove an installed package including declared user data', 'P2'],
-  ['doctor', 'Check the mup installation for problems', 'P1'],
   ['contribute', 'Contribute a package manifest back to a repository', 'permanently out of scope'],
   ['converter', 'Convert upstream sources into mup manifests', 'permanently out of scope'],
 ].map(([name, summary, phase]) => ({
@@ -95,6 +95,21 @@ export const COMMAND_SPECS: CommandSpec[] = [
     run: runRemove,
   },
   {
+    name: 'purge',
+    summary: 'Remove packages including their declared user data',
+    usage: 'mup purge <pkg>... [--dry-run] [--keep-user-data] [-y]',
+    help:
+      'Removes the .app bundles exactly like "mup remove", then cleans the user data the manifest declares ' +
+      '(purge.paths, uninstall.paths and the per-bundle Library locations). Data is moved to ~/.Trash by default; ' +
+      'purge.trash=false deletes it. Every path is checked before the confirmation prompt, and -y/--json skip the prompt.',
+    options: [
+      { name: 'keep-user-data', value: 'none', description: 'Only remove the app bundle and keep the declared user data' },
+    ],
+    positional: { min: 1, max: null, label: '至少 1 个包名' },
+    implemented: true,
+    run: runPurge,
+  },
+  {
     name: 'upgrade',
     summary: 'Upgrade installed packages',
     usage: 'mup upgrade [pkg...] [--repo <name>] [--no-backup] [--allow-signature-change] [--dry-run] [-y]',
@@ -147,6 +162,20 @@ export const COMMAND_SPECS: CommandSpec[] = [
     positional: { min: 0, max: 0, label: '' },
     implemented: true,
     run: runAutoremove,
+  },
+  {
+    name: 'doctor',
+    summary: 'Check the mup installation for problems',
+    usage: 'mup doctor',
+    help:
+      'Checks the data directory, config.json, every configured source, the state lock, free disk space, ' +
+      'the macOS tools, installed.json against the bundles on disk, and the artifact cache size. Prints one ' +
+      '[PASS]/[WARN]/[FAIL] line per check and a summary; exits 1 when any check fails. Read-only except for ' +
+      'creating a missing data directory.',
+    options: [],
+    positional: { min: 0, max: 0, label: '' },
+    implemented: true,
+    run: runDoctor,
   },
   {
     name: 'list',

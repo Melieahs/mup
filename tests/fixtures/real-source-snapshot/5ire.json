@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "5ire",
+  "name": "5ire",
+  "version": "0.15.1",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "dmg",
+      "url": "https://github.com/nanbingxyz/5ire/releases/download/v0.15.1/5ire-0.15.1.dmg",
+      "arch": [
+        "x86_64"
+      ],
+      "bundleName": "5ire.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications",
+        "target": "5ire.app"
+      },
+      "sha256": "97eee400ca4fd4207717fc034c086a22d75ee6fdf2ecf0ad387dac5135cf6482"
+    }
+  ],
+  "upstream": {
+    "source": "homebrew-cask",
+    "ref": "5ire",
+    "url": "https://formulae.brew.sh/api/cask/5ire.json",
+    "syncedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "update": {
+    "strategy": "managed"
+  },
+  "unsupported": [],
+  "provenance": {
+    "converter": {
+      "name": "mup-cask-convert",
+      "version": "1.0.0",
+      "protocol": 2
+    },
+    "convertedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "description": "AI assistant and MCP client",
+  "homepage": "https://5ire.app/"
+}

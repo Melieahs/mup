@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "4peaks",
+  "name": "4Peaks",
+  "version": "1.8",
+  "artifacts": [
+    {
+      "type": "app",
+      "format": "dmg",
+      "url": "https://downloads.nucleobytes.com/4peaks.dmg",
+      "arch": [
+        "universal"
+      ],
+      "bundleName": "4Peaks.app",
+      "install": {
+        "scope": "user",
+        "dir": "~/Applications",
+        "target": "4Peaks.app"
+      }
+    }
+  ],
+  "upstream": {
+    "source": "homebrew-cask",
+    "ref": "4peaks",
+    "url": "https://formulae.brew.sh/api/cask/4peaks.json",
+    "syncedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "update": {
+    "strategy": "manual"
+  },
+  "unsupported": [],
+  "provenance": {
+    "converter": {
+      "name": "mup-cask-convert",
+      "version": "1.0.0",
+      "protocol": 2
+    },
+    "convertedAt": "2026-12-06T16:34:11.000Z"
+  },
+  "description": "Visualise and edit DNA sequence trace files",
+  "homepage": "https://nucleobytes.com/4peaks/index.html",
+  "notes": "未校验（上游 no_check）"
+}

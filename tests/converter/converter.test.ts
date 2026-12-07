@@ -239,7 +239,11 @@ describe('seven sample fixtures (docs 9)', () => {
     expect(manifest.artifacts[0].sha256).toBeUndefined();
     expect(manifest.notes).toBeDefined();
     expect(manifest.notes).toContain('no_check');
-    expect(manifest.purge?.paths).toContain('/Library/Caches/com.google.SoftwareUpdate.*');
+    // Wildcards are not part of the P0 purge contract (V9 rejects them), so the
+    // converter drops them and reports why instead of emitting an invalid path.
+    expect(manifest.purge?.paths).not.toContain('/Library/Caches/com.google.SoftwareUpdate.*');
+    expect(manifest.purge?.paths).toContain('~/Library/Caches/com.google.Chrome');
+    expect(chrome.unsupported).toContain('zap:wildcard');
     expect(chrome.unsupported).toContain('zap:launchctl');
   });
 });
