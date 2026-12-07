@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-**P0 已交付并验证**（v0.1.0），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。8 个核心命令 + `repo` 管理、Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试 24 文件 206 项全绿，端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
+**当前版本 0.3.2**（P0 于 v0.1.0 交付并验证），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。**v0.3 新增（P1 阶段一）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）、`hold`/`unhold`、`clean`、`autoremove`、`list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 [docs/decisions.md](docs/decisions.md) D17）。Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试全绿（30 文件 254 项，含 SEA 版本一致性断言，当前以 `npm test` 输出为准），端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/p1-test-report.md`](docs/p1-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
 
 ## 环境要求
 
@@ -26,6 +26,23 @@ node dist/mup.js version   # 验证安装
 
 ```bash
 alias mup="node /path/to/mup/dist/mup.js"
+```
+
+
+## 二进制安装（可选）
+
+`npm run build:sea` 会把 mup 打成 macOS 单文件可执行二进制（Node SEA，Single Executable Application），产物为 `dist/mup-<version>-darwin-<arch>`：
+
+- 获取：GitHub Actions `build-binary` 工作流（手动触发或打 `v*` tag）在 macOS runner 构建并以 artifact `mup-darwin-x64` 上传（见 `.github/workflows/build-binary.yml`）；不自动创建 Release，由维护者校验后手动发布。
+- 体积：约 80 MB（内嵌 Node 运行时）。
+- 平台：当前仅 darwin-x64（Intel mac）；arm64 需实测可用的 Apple Silicon runner（`macos-15-intel` 以外的 arm64 runner 尚未验证）。
+- 签名：ad-hoc 签名（`codesign --sign -`），未公证。首次运行可能被 Gatekeeper 拦截：右键 → 打开，或执行 `xattr -d com.apple.quarantine <binary>`。
+- 与 npm/node 方式的关系：二进制不需要 Node；两种方式功能完全一致，npm 方式（`node dist/mup.js`）仍可用，按需选择。
+
+```bash
+cd mup
+npm install && npm run build && npm run build:sea
+./dist/mup-*-darwin-x64 version
 ```
 
 ## 快速上手（本地 file:// 源，完全离线可复现）
@@ -106,7 +123,7 @@ node bin/mup-cask-convert.mjs --input cask.json --output ./converted --index
 
 转换规则、变体选择与样本矩阵详见 [`docs/cask-conversion.md`](docs/cask-conversion.md)；GitHub Actions 定时同步工作流（只提交变化）位于数据仓库 [Melieahs/mup-packages](https://github.com/Melieahs/mup-packages) 的 `.github/workflows/sync-casks.yml`（clone 公开的 mup 仓库取转换器，逐日运行）。
 
-## P0 命令
+## 命令
 
 | 命令 | 说明 | 示例 |
 |------|------|------|
@@ -115,7 +132,11 @@ node bin/mup-cask-convert.mjs --input cask.json --output ./converted --index
 | `update [repo...]` | 同步已注册源的索引（读本地 index.json 合并） | `mup update` |
 | `install <pkg>...` | 安装（提示默认回车即装 `[Y/n]`、SHA-256 校验，zip/dmg；完成后注册 Launch Services） | `mup install hello-zip` |
 | `remove <pkg>...` | 卸载（只删 .app 本体与记录） | `mup remove -y hello-zip` |
-| `list` | 列出已安装包（含 orphaned 检测） | `mup list` |
+| `upgrade [pkg]...` | 升级已安装包（先备份到 `backups/<id>/<version>`，失败自动回滚；held / self 更新 / disabled 跳过并说明；TeamID 变化阻断） | `mup upgrade hello-zip --dry-run` |
+| `hold <pkg>...` / `unhold <pkg>...` | 暂停 / 恢复该包的 mup 升级（幂等；状态记入 installed.json） | `mup hold hello-zip` |
+| `clean [--dry-run]` | 清空下载缓存 `cache/`（不动索引与安装记录） | `mup clean` |
+| `autoremove [--dry-run]` | 清理过期备份（不再对应已装版本）与孤儿缓存 | `mup autoremove` |
+| `list [--upgradable]` | 列出已安装包（状态列 installed/upgradable/held/missing + orphaned 检测）；`--upgradable` 只列有新版本的包 | `mup list --upgradable` |
 | `show <pkg>` | 包详情（多源聚合） | `mup show hello-zip` |
 | `search [kw...]` | 关键词搜索（id/name/description） | `mup search hello` |
 | `repo add <name> <path>` | 注册本地 / file:// 源（自动同步索引） | `mup repo add demo ./demo-repo` |
@@ -135,8 +156,9 @@ $MUP_ROOT/
 ├── config.json          # 用户配置：install.dir（默认 ~/Applications）与 repos[]（repo add 写入）
 ├── repos/<name>/        # 各源同步副本：repo.json + index.json + manifests/<id>.json
 ├── index/index.json     # 合并索引（多源按 priority → official → lastSyncedAt 仲裁）
-├── cache/               # 下载/复制暂存（安装后清理）
-├── state/installed.json # 安装记录（含 SHA-256 与签名信息性结果）
+├── cache/               # 下载/复制暂存（clean / autoremove 清理）
+├── backups/<id>/<version>/ # upgrade 前的旧版本备份（失败回滚源；autoremove 清理过期项）
+├── state/installed.json # 安装记录（SHA-256、签名信息性结果与 hold 状态）
 └── locks/state.lock     # 写命令互斥锁（O_EXCL + pid 存活检测，支持陈旧锁清理）
 ```
 
@@ -162,14 +184,15 @@ $MUP_ROOT/
 
 **v0.2 已实现**：HTTPS 软件源（`repo add <https:// URL>`、条件请求 + 失败保留旧副本、http 明文拒绝）、Cask 转换器 `mup-cask-convert`（独立零依赖 CLI，app/dmg/zip 语义，pkg 与 binary/manpage 自动 skip 并入报告）、官方源构建 `scripts/build-source.mjs`（确定性输出 + 只提交变化的 CI 模板）。
 
+**v0.3 已实现（P1 阶段一）**：`upgrade`（备份到 `backups/<id>/<version>`、失败自动回滚、held/self/disabled 跳过说明、TeamID 变化阻断 `--allow-signature-change` 覆盖、`--no-backup`）、`hold`/`unhold`（幂等）、`clean`、`autoremove`、`list --upgradable`（状态列 held）。错误路径（退出码 1/2/3/4/5/6）与锁冲突已在隔离环境实测（[`docs/p1-test-report.md`](docs/p1-test-report.md)）。
+
 **不做**（详见 [`docs/p0-requirements.md`](docs/p0-requirements.md) §2 与 [`docs/cask-conversion.md`](docs/cask-conversion.md) §11）：
 
-- pkg 安装（converter 遇 pkg cask 记 skipped 不产出）
+- pkg 安装（converter 遇 pkg cask 记 skipped 不产出；客户端在索引阶段过滤该包，install 报 not found / 退出码 3）
 - `binary` / `manpage` 等 app/dmg/zip 之外的 artifact 类型（converter 标 unsupported）
 - `converter` / `contribute` 主命令与转换器管理（P1+；转换能力由独立 `mup-cask-convert` 提供）
-- `upgrade` / 版本比较 / `hold`/`unhold`（P1）
-- `purge` / `autoremove` / 用户数据清理（P2；`remove` 只删 .app 本体）
-- 签名/公证强制校验（仅记录到状态并在 `show` 标注 not checked (P2)）
+- `purge` / 用户数据清理（P2；`remove` 只删 .app 本体，`autoremove` 只清备份与缓存）
+- 签名/公证强制校验（install 仅记录；upgrade 已做 TeamID 变化阻断，整体强制校验仍 P2）
 - GUI 界面（tap 简写已实现，见上）
 
 ## 文档阅读顺序
@@ -206,6 +229,7 @@ mup/
 │   └── index.ts     # 入口
 ├── scripts/
 │   ├── build-source.mjs       # 官方源构建（--casks 联网 / --input 离线）
+│   ├── build-sea.mjs          # Node SEA 单文件二进制构建（npm run build:sea）
 │   └── gen-schema.mjs / make-cli-shim.mjs
 ├── tests/           # vitest 单测/集成 + fixtures（含 https 回环 harness 与 casks 样本）
 └── dist/            # 构建产物（mup.js 入口）
@@ -213,8 +237,9 @@ mup/
 
 ## 路线图
 
-- **P0（当前）**：manifest 校验 + 原生源读取 + `install`（dmg/zip → .app）+ `list/show/search/remove` + 状态与锁 + `repo` 管理 + https 下载。
-- **0.2（当前）**：HTTPS 软件源 + `mup-cask-convert`（独立 CLI）+ 官方源构建与 CI 模板。
-- **P1**：`upgrade` / 版本比较 / `list --upgradable` + `hold/unhold` + 版本探测 + 备份/回滚 + `clean/autoremove`。
+- **P0**：manifest 校验 + 原生源读取 + `install`（dmg/zip → .app）+ `list/show/search/remove` + 状态与锁 + `repo` 管理 + https 下载。
+- **0.2**：HTTPS 软件源 + `mup-cask-convert`（独立 CLI）+ 官方源构建与 CI 模板。
+- **0.3（当前，P1 阶段一，已完成）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）+ `hold/unhold` + `clean/autoremove` + `list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 D17）。
+- **P1 阶段二（backlog）**：TeamID 阻断端到端补测（需真实签名样本，见 [`docs/p1-test-report.md`](docs/p1-test-report.md) AC6）、多包 `--json` 部分失败的 `ok` 语义统一（F6）、`repo remove` 后全局索引即时刷新（F5）。
 - **P2**：`converter` 管理命令与 `contribute`、签名/Gatekeeper 强制校验、`purge`、arch/OS 兼容版本回退（安装最后一个支持本机的版本）。
 - **P3**：`doctor`、补全、man、CI 矩阵。

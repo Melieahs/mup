@@ -6,4 +6,5 @@ export * from './zip.js';
 export * from './unpack.js';
 export * from './proc.js';
 export * from './bundle.js';
+export * from './backup.js';
 export * from './install.js';

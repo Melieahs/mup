@@ -28,6 +28,18 @@ export function readBundleInfo(appPath: string): BundleInfo {
 }
 
 /**
+ * True when two signature snapshots name different, non-empty Team IDs.
+ * P1 upgrade uses it to refuse a replace that would silently switch the
+ * publisher; a missing Team ID on either side never blocks (unsigned or
+ * ad-hoc builds have no identity to compare).
+ */
+export function signatureIdentityChanged(before?: SignatureInfo, after?: SignatureInfo): boolean {
+  const previous = before?.teamId ?? '';
+  const next = after?.teamId ?? '';
+  return previous !== '' && next !== '' && previous !== next;
+}
+
+/**
  * Informational signature/notarization check (A10). Never throws: a missing
  * tool is 'skipped', a failing check is 'fail' and only recorded.
  */

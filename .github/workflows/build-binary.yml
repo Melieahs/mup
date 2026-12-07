@@ -1,0 +1,50 @@
+name: build-binary
+
+# Builds the standalone Node SEA binary for macOS x64.
+# No release is created automatically; download the artifact and publish it
+# manually once the binary has been checked.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  macos-x64:
+    name: macOS x64 single-file binary
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the single-file binary
+        run: npm run build:sea
+
+      - name: Smoke test the binary
+        run: |
+          set -euo pipefail
+          for binary in dist/mup-*-darwin-*; do
+            echo "checking $binary"
+            "$binary" --version
+          done
+
+      - name: Upload the binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: mup-darwin-x64
+          path: dist/mup-*-darwin-*
+          if-no-files-found: error

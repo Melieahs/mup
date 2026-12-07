@@ -8,6 +8,7 @@ export * from './errors.js';
 export * from './paths.js';
 export * from './atomic.js';
 export * from './version.js';
+export * from './id.js';
 export * from './config.js';
 export * from './state.js';
 export * from './lock.js';

@@ -5,7 +5,10 @@
  */
 
 import type { CommandSpec } from './types.js';
+import { runAutoremove } from './commands/autoremove.js';
+import { runClean } from './commands/clean.js';
 import { runHelp } from './commands/help.js';
+import { runHold, runUnhold } from './commands/hold.js';
 import { runInstall } from './commands/install.js';
 import { runList } from './commands/list.js';
 import { runRemove } from './commands/remove.js';
@@ -13,15 +16,11 @@ import { runRepo } from './commands/repo.js';
 import { runSearch } from './commands/search.js';
 import { runShow } from './commands/show.js';
 import { runUpdate } from './commands/update.js';
+import { runUpgrade } from './commands/upgrade.js';
 import { runVersion } from './commands/version.js';
 
 const UNSUPPORTED: CommandSpec[] = [
   ['purge', 'Remove an installed package including declared user data', 'P2'],
-  ['upgrade', 'Upgrade installed packages to the index version', 'P2'],
-  ['clean', 'Clean the artifact cache', 'P2'],
-  ['autoremove', 'Remove automatically installed packages', 'P2'],
-  ['hold', 'Hold a package at its current version', 'P2'],
-  ['unhold', 'Release a held package', 'P2'],
   ['doctor', 'Check the mup installation for problems', 'P1'],
   ['contribute', 'Contribute a package manifest back to a repository', 'permanently out of scope'],
   ['converter', 'Convert upstream sources into mup manifests', 'permanently out of scope'],
@@ -96,12 +95,66 @@ export const COMMAND_SPECS: CommandSpec[] = [
     run: runRemove,
   },
   {
+    name: 'upgrade',
+    summary: 'Upgrade installed packages',
+    usage: 'mup upgrade [pkg...] [--repo <name>] [--no-backup] [--allow-signature-change] [--dry-run] [-y]',
+    help: 'Replaces installed packages with the index version, newest index first. Every package is backed up to $MUP_ROOT/backups/<id>/<version> before the replace (--no-backup skips it); a failed replace restores the backup and the installed record. Held packages, self-updating applications (update.strategy: self) and disabled updates are skipped and explained. A change of the code-signing Team ID blocks that package unless --allow-signature-change is passed.',
+    options: [
+      { name: 'repo', value: 'required', description: 'Resolve packages from this repository only' },
+      { name: 'no-backup', value: 'none', description: 'Upgrade without keeping a backup of the old bundle' },
+      { name: 'allow-signature-change', value: 'none', description: 'Allow an upgrade that changes the code-signing Team ID' },
+    ],
+    positional: { min: 0, max: null, label: '包名' },
+    implemented: true,
+    run: runUpgrade,
+  },
+  {
+    name: 'hold',
+    summary: 'Hold a package at its current version',
+    usage: 'mup hold <pkg>...',
+    help: 'Marks installed packages as held in installed.json so "mup upgrade" skips them. Holding an already held package succeeds without changes.',
+    options: [],
+    positional: { min: 1, max: null, label: '至少 1 个包名' },
+    implemented: true,
+    run: runHold,
+  },
+  {
+    name: 'unhold',
+    summary: 'Release a held package',
+    usage: 'mup unhold <pkg>...',
+    help: 'Clears the held flag so "mup upgrade" may upgrade the package again. Releasing a package that is not held succeeds without changes.',
+    options: [],
+    positional: { min: 1, max: null, label: '至少 1 个包名' },
+    implemented: true,
+    run: runUnhold,
+  },
+  {
+    name: 'clean',
+    summary: 'Clean the artifact cache',
+    usage: 'mup clean [--dry-run] [-y]',
+    help: 'Deletes every downloaded artifact from $MUP_ROOT/cache and reports the freed space. The cache directory itself stays; the index and installed.json are not touched. Asks for confirmation unless -y/--json.',
+    options: [],
+    positional: { min: 0, max: 0, label: '' },
+    implemented: true,
+    run: runClean,
+  },
+  {
+    name: 'autoremove',
+    summary: 'Remove obsolete backups and cached artifacts',
+    usage: 'mup autoremove [--dry-run] [-y]',
+    help: 'Deletes backups that no longer match the installed version and cache files whose package/version is not installed, then reports the freed space. Asks for confirmation unless -y/--json.',
+    options: [],
+    positional: { min: 0, max: 0, label: '' },
+    implemented: true,
+    run: runAutoremove,
+  },
+  {
     name: 'list',
     summary: 'List installed packages',
     usage: 'mup list [--json]',
     help: 'Lists installed packages with status installed/missing, plus orphaned .app bundles found directly in install.dir.',
     options: [
-      { name: 'upgradable', value: 'none', description: 'List only packages with a newer version (not in P0 -> exit 2)' },
+      { name: 'upgradable', value: 'none', description: 'List only packages with a newer version in the index' },
     ],
     positional: { min: 0, max: 0, label: '' },
     implemented: true,

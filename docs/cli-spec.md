@@ -1,6 +1,6 @@
-# mup CLI 规格 v0.1
+# mup CLI 规格 v0.3
 
-> 状态：草案，随实现更新。所有命令在 P0/P1 阶段实现；标 `P2` 的命令后续版本提供。
+> 状态：随实现更新。P0 全部命令与 P1 阶段一命令（upgrade、hold/unhold、clean、autoremove、list --upgradable）已实现；§2.5 purge、§2.12 doctor、§2.15 converter、§2.16 contribute 为规划（描述保留为设计目标）。已实现命令的最终用法以 `mup help <cmd>` 为准；本版已将 P1 阶段一相关差异对齐实现并在小节内注明；原 v0.3 的终端启动器（launcher shim）已在 0.3.1 撤销（见 §2.3 注记与 docs/decisions.md D17）。
 
 ## 1. 全局约定
 
@@ -23,8 +23,11 @@ mup <command> [arguments] [flags]
 | `-q, --quiet` | 只输出错误 |
 | `--no-color` | 禁用颜色（等价于 `NO_COLOR=1`） |
 | `-h, --help` | 显示帮助 |
+| `--version` | 显示 mup 版本 |
 
 颜色策略：仅当 stdout 是 TTY、未设置 `NO_COLOR`、且未传 `--no-color` 时启用。
+
+实现注记（v0.2）：`--version` 为全局 flag（v0.1 表中缺）；`-v` 的 `-vv` 系统命令日志为规划项，尚未实现。
 
 ### 1.3 环境变量
 
@@ -48,7 +51,11 @@ mup <command> [arguments] [flags]
 | 7 | 不支持的操作（如 pkg 安装、不支持的 Cask 特性） |
 | 10 | 部分成功（批量操作中部分失败；失败项在 stderr 列出） |
 
+实现注记（v0.2）：多包批量命令（install/upgrade/hold/remove）中单个包失败按其单包错误码退出（实测 `upgrade <不存在包>` 为 3），逐包结果在 `data.failed`（`--json`）与 stderr 列出；退出码 `10` 目前未由实现产出。另：pkg artifact 在索引构建阶段即被过滤（manifest 校验 reason `pkg artifacts are not supported`），`install` 对 pkg 包报 not found（退出码 3）而非 7，与 v0.1 §2.3 的描述不同（见 §2.3 实现注记）。
+
 ## 2. 命令
+
+> **实现状态（v0.2 对齐）**：已实现——update / install / remove / upgrade / hold / unhold / clean / autoremove / list（含 --upgradable）/ show / search / version / help / repo（本地 path、https URL、GitHub tap 简写）。未实现（描述保留为设计目标）——§2.5 purge、§2.12 doctor、§2.15 converter、§2.16 contribute。已实现命令的输出样例均来自隔离环境实测（docs/p1-test-report.md，v1.1）。
 
 ### 2.1 mup update
 
@@ -74,27 +81,31 @@ Reading package lists... Done
 
 ### 2.2 mup upgrade
 
-升级已安装应用。
+升级已安装应用。（已实现，P1 阶段一；用法与输出按 docs/p1-test-report.md 实测对齐）
 
 ```
-mup upgrade [package...] [--repo <name>] [--dry-run] [--yes] [--no-backup]
+mup upgrade [pkg...] [--repo <name>] [--no-backup] [--allow-signature-change] [--dry-run] [--yes]
 ```
 
-- 无参数：升级全部可升级应用（尊重 hold 状态与 `update.strategy`）。
-- 升级前按 D4 备份旧版本；失败自动回滚。
-- 自更新应用（`strategy: self`）跳过并提示“由应用自身更新”。
-- 版本判断以磁盘上 Bundle 的实际版本为准，不看安装记录里的旧版本。
-- 签名身份（TeamID）变化时阻断，除非显式 `--allow-signature-change`。
+- pkg 省略时升级全部可升级应用（尊重 hold 状态与 `update.strategy`）；端到端报告实测的是单包路径。
+- 每个包升级前把旧 bundle 备份到 `$MUP_ROOT/backups/<id>/<version>/`；`--no-backup` 跳过长期备份（升级失败时旧 bundle 仍会保留，不丢旧版本，实测 K-04'）。
+- 失败自动回滚：恢复旧版本 bundle 与安装记录（实测坏 SHA-256 → exit 4 + `warning: restored the previous version of <id>`）。
+- 升级成功保留旧版本备份；`mup autoremove` 负责清理不再对应已装版本的备份。
+- 跳过策略（note 提示，exit 0）：held（`note: <id>: held at <ver> (run "mup unhold <id>" to allow upgrades)`）、`update.strategy: self`（应用自身更新）、`update.strategy: disabled`、索引中不存在（`note: <id>: not in the package index`）。
+- 版本判断以磁盘上 Bundle 的实际版本为准；磁盘版本与记录不一致时以磁盘版本为准并给出 note；磁盘版本含 `/` 等不安全字符时拒绝升级（`error: refusing to upgrade <id>: unsafe version ...`，exit 1）。
+- 签名身份（TeamID）变化时阻断该包，`--allow-signature-change` 显式覆盖；该路径未做端到端实测（缺真实签名样本，见 p1-test-report AC6），行为按实现与单测。
 
-输出：
+输出（实测）：
 
 ```
 Calculating upgrade... Done
 The following packages will be upgraded:
-  firefox   141.0.3 -> 142.0
-  vlc       3.0.20  -> 3.0.21
-2 upgraded, 0 newly installed, 0 to remove.
+  hello-cli   1.0.0 -> 2.0.0
+Upgrading hello-cli (1.0.0 -> 2.0.0)...
+1 upgraded, 0 newly installed, 0 to remove.
 ```
+
+`--dry-run` 打印计划并输出 `Dry run: nothing was changed.`，零写入。`--json`：`data = {upgraded: [], skipped: [{id, reason}], failed: [{id, code, message, hint}], dryRun}`（部分失败时 `ok` 仍为 true，见 §1.4 注记）。
 
 ### 2.3 mup install
 
@@ -110,7 +121,11 @@ mup install <package>[@version]... [--force] [--no-quarantine] [--repo <name>] [
 - 缺省安装到 `~/Applications`，可用 `config.json` 的 `install.dir` 覆盖。
 - 安装前校验：SHA-256（有则校验）、签名、公证；quarantine 默认保留（见 D3）。
 - `--repo <name>`：指定从哪个源安装，用于多源同名冲突。
-- pkg 类型：报错 `unsupported`，退出码 7（见 D2）。
+- pkg 类型：索引构建阶段即被过滤（manifest 校验 reason `pkg artifacts are not supported`），`install` 报 not found，退出码 3。实现注记（v0.2）：v0.1 的「`unsupported`/退出码 7」为设计目标，`install` 的 UNSUPPORTED 分支当前不可达（实测 t25 E-11）。
+
+#### 终端启动器（launcher）与 bin.dir（已撤销）
+
+> **已撤销（0.3.1，decisions.md D17）**：v0.3 曾在 install 成功后于 `bin.dir`（默认 `~/.local/bin`）生成与包 id 同名的终端启动器 shim（`exec /usr/bin/open <已装 .app> "$@"`），因与部分应用自带的 CLI 替身（同样放在 ~/.local/bin）冲突而于 0.3.1 整体移除。0.3.1 起 install/remove/upgrade 不再创建或清理 shim，config 的 `bin` 键与 `installed.json` 的 `launcher` 字段一并移除（坏 `bin.dir` 值也不再报 corrupt config）。需要启动已装应用时，用 `open <app>` 或应用自带的 CLI。
 
 ### 2.4 mup remove
 
@@ -123,6 +138,7 @@ mup remove <package>... [--dry-run] [--yes]
 - 只删除 `uninstall.bundleIds/paths` 声明的内容与安装记录。
 - 若应用正在运行，提示先退出；`-y` 时尝试优雅退出（Cask `quit` 语义）。
 - 不删除 `~/Library/Preferences`、缓存、文档等用户数据。
+- 实现注记（v0.2）：（实现注记 0.3：原同时清理终端启动器 shim，0.3.1 已撤销 launcher，不再有此行为。）应用正在运行时报 `error: <id> is running (pid ...); quit it and retry`，退出码 1（实测）。
 
 ### 2.5 mup purge
 
@@ -166,57 +182,93 @@ mup show <package> [--repo <name>] [--json]
 
 ### 2.8 mup list
 
-列出已安装应用。
+列出已安装应用。（已实现；实现注记 v0.2：v0.1 的 `[--orphaned]` 选项未实现——orphaned 是检测/状态，不是筛选选项）
 
 ```
-mup list [--upgradable] [--orphaned] [--json]
+mup list [--upgradable] [--json]
 ```
 
-- 默认读取磁盘上的 Bundle 校验是否存在，状态列显示 `installed / upgradable / held / missing / orphaned`。
-- `missing`：记录存在但应用已被用户删除。
-- `orphaned`：应用在磁盘但安装记录丢失（只列出，不自动接管）。
+- 默认列出已安装应用并读取磁盘上的 Bundle 校验是否存在，状态列显示 `installed / upgradable / held / missing`；直接位于 install.dir 的孤儿 .app 一并提示（orphaned 检测，只列出，不自动接管）。
+- `held`：被 `mup hold` 暂停的包，同时 stderr 给 `note: <id> is held at <ver> (run "mup unhold <id>")`。
+- `--upgradable`：只列索引中存在更新版本的包，表头 `Package Installed Available Status Source`；无可升级时输出 `No packages are upgradable.`。
 
-输出：
+输出（实测）：
 
 ```
-Package   Version   Status       Source
-firefox   141.0.3   upgradable   official
-vlc       3.0.20    installed    official
-ghostty   1.0.0     held         official
+Package   Version   Status     Source
+hello-cli 1.0.0     held       p2v2
 ```
 
 ### 2.9 mup autoremove
 
-清理旧版本备份、中断残留和不再需要的临时文件。
+清理过期备份与孤儿缓存。（已实现，P1 阶段一）
 
 ```
 mup autoremove [--dry-run] [--yes]
 ```
 
-- 按 D4 保留策略清理 `backups/`；清理下载缓存中的孤儿文件。
-- 默认交互确认，列出总释放空间。
+- 删除不再对应已安装版本的 `backups/<id>/<version>/` 备份，以及 cache 中不属于已装包/版本的文件（孤儿缓存）。
+- 删除计划在持锁后重建，只用锁内计划。
+- 默认交互确认，列出总释放空间；无内容时不取锁直接 `Nothing to remove.`（exit 0，实测）。
+
+输出（实测）：
+
+```
+Would free 3.7 KB from 2 backup(s) and 1 cache file(s).   # --dry-run
+Freed 3.7 KB from 2 backup(s) and 1 cache file(s).        # -y
+Nothing to remove.                                        # 无内容
+```
+
+`--json`：`data = {backupsRemoved: [], cacheRemoved: [], freedBytes}`。
 
 ### 2.10 mup clean
 
-清理下载缓存。
+清理下载缓存。（已实现，P1 阶段一；扫描/统计/删除均在锁内）
 
 ```
-mup clean [--yes]
+mup clean [--dry-run] [--yes]
 ```
 
-- 只清 `cache/`，不动索引与安装记录。
+- 只清 `cache/`，不动索引与安装记录；cache 目录本身保留。
+- 默认交互确认 `[y/N]`；非交互 stdin EOF → `mup: Aborted.`，退出码 5，hint `pass -y to assume yes`（实测）。
+
+输出（实测）：
+
+```
+Would free 2.5 KB (1 file(s)).   # --dry-run
+Freed 2.5 KB (1 file(s)).        # -y
+Nothing to clean.                # 无缓存
+```
+
+`--json`：`data = {freedBytes, files}`。
 
 ### 2.11 mup hold / mup unhold
 
-暂停 / 恢复指定应用的包管理器升级。
+暂停 / 恢复指定应用的包管理器升级。（已实现，P1 阶段一，幂等）
 
 ```
 mup hold <package>...
 mup unhold <package>...
 ```
 
-- 状态写入 `state/installed.json` 的 `hold: true`。
+- 状态写入 `state/installed.json` 的 `hold` 字段。
+- 幂等：重复 hold/unhold 输出 `<id> <ver> is already held` / `is already unheld` 并计入 unchanged，exit 0。
+- 未安装包报 `error: package "<id>" is not installed`，退出码 3。
+- 支持 `--dry-run`：打印 `Would hold <id> at <ver>` + `Dry run: nothing was changed.`，不写状态。
 - 被 hold 的应用出现在 upgrade 的跳过列表并说明原因。
+
+输出（实测）：
+
+```
+$ mup hold self-cli
+self-cli 1.0.0 held
+1 held, 0 unchanged.
+$ mup unhold self-cli
+self-cli unheld
+1 unheld, 0 unchanged.
+```
+
+`--json`：`data = {changed: [{id, version}], unchanged: [], failed: []}`（unhold 同构，`unheld`）。
 
 ### 2.12 mup doctor
 

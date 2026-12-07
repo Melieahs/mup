@@ -13,7 +13,7 @@ import type { Artifact, Manifest } from '../../types.js';
 import { EXIT, MupError, isMupError } from '../../core/errors.js';
 import { loadConfig } from '../../core/config.js';
 import { expandTilde, homeDir, isUnder, rootPaths } from '../../core/paths.js';
-import { getInstalled, loadState } from '../../core/state.js';
+import { getInstalled, loadState, saveState, setInstalled } from '../../core/state.js';
 import { loadManifest } from '../../core/manifest.js';
 import { acquireLock } from '../../core/lock.js';
 import { installPackage } from '../../platform/install.js';
@@ -32,7 +32,7 @@ function shellQuote(value: string): string {
   return "'" + value.replace(/'/g, "'\\''") + "'";
 }
 
-interface Candidate {
+export interface Candidate {
   id: string;
   name: string;
   version: string;
@@ -41,18 +41,18 @@ interface Candidate {
   manifestPath: string;
 }
 
-interface FailedPackage {
+export interface FailedPackage {
   id: string;
   code: number;
   message: string;
   hint?: string;
 }
 
-function fail(id: string, code: number, message: string, hint?: string): FailedPackage {
+export function fail(id: string, code: number, message: string, hint?: string): FailedPackage {
   return hint === undefined ? { id, code, message } : { id, code, message, hint };
 }
 
-function loadCandidates(ctx: CommandContext, repoFilter: string | undefined): Map<string, Candidate> {
+export function loadCandidates(ctx: CommandContext, repoFilter: string | undefined): Map<string, Candidate> {
   const root = ctx.root;
   const candidates = new Map<string, Candidate>();
   if (repoFilter !== undefined) {
@@ -97,7 +97,7 @@ function loadCandidates(ctx: CommandContext, repoFilter: string | undefined): Ma
   return candidates;
 }
 
-function sourceRootFor(ctx: CommandContext, source: string): string {
+export function sourceRootFor(ctx: CommandContext, source: string): string {
   const config = loadConfig(ctx.root).config;
   const configured = config.repos.find((entry) => entry.name === source);
   if (configured !== undefined) {
@@ -110,7 +110,7 @@ function sourceRootFor(ctx: CommandContext, source: string): string {
   return path.join(rootPaths(ctx.root).reposDir, source);
 }
 
-function translateManifestError(error: MupError, id: string): MupError {
+export function translateManifestError(error: MupError, id: string): MupError {
   // Map by the structured rule/code attached in core/manifest.ts, never by
   // substring-matching the message (a package name or path could contain
   // "V8"). V8 "system-scope" and V5 "http-artifact" are unsupported (7);
@@ -132,7 +132,7 @@ function translateManifestError(error: MupError, id: string): MupError {
   return error;
 }
 
-function selectArtifact(manifest: Manifest, id: string): Artifact {
+export function selectArtifact(manifest: Manifest, id: string): Artifact {
   const artifact = manifest.artifacts[0];
   if (artifact === undefined) {
     throw new MupError(EXIT.RUNTIME, 'invalid manifest ' + id + ': no artifacts');
@@ -150,7 +150,7 @@ function selectArtifact(manifest: Manifest, id: string): Artifact {
   return artifact;
 }
 
-function targetPaths(artifact: Artifact, id: string, home: string): { targetDir: string; targetPath: string } {
+export function targetPaths(artifact: Artifact, id: string, home: string): { targetDir: string; targetPath: string } {
   if (artifact.bundleName === undefined || artifact.bundleName === '') {
     throw new MupError(EXIT.RUNTIME, 'invalid manifest ' + id + ': artifact has no bundleName');
   }

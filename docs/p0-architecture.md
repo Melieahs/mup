@@ -3,6 +3,8 @@
 > 状态：v0.2（2026-12-06），作者 software-architect，依据 docs/p0-requirements.md（t1 基线）+ docs/cli-spec.md + docs/decisions.md + docs/repo-design.md + schema/manifest.schema.json + Captain 对 Q1/Q2/Q3/Q17 的裁决（2026-12-06）。
 > 目标：可直接指导 developer 编码，不写业务代码（类型定义片段除外）。
 > 退出码与全局 flag 以 cli-spec §1.4/§1.2 为唯一权威；Manifest 字段以 schema/manifest.schema.json 为唯一权威；行为决策以 decisions.md D1–D12 与 Captain 裁决为唯一权威；范围以 p0-requirements §1/§2（含裁决修订）为准。
+>
+> 注（历史同步，2026-12-07）：本档是 P0 架构基线（v0.2）；后续演进（v0.2–v0.3 的 HTTPS 源、tap 简写、upgrade 等）见 docs/decisions.md D13–D18 与 docs/cli-spec.md v0.3。终端启动器（launcher）曾在 v0.3 引入并于 0.3.1 撤销（D17），本档从未包含该模块；文中的行数估算与文件清单均为 P0 时点的历史规划。
 
 ---
 
@@ -118,7 +120,7 @@
 
 | 文件 | 内容 |
 |------|------|
-| package.json | `"type":"module"`；scripts：`build`（esbuild → dist/mup.js + shebang banner）、`typecheck`、`test`（vitest）、`test:acceptance`；dependencies 为空，devDependencies 仅 typescript/esbuild/vitest/@types/node |
+| package.json | `"type":"module"`；scripts：`build`（esbuild → dist/mup.js + shebang banner）、`typecheck`、`test`（vitest）、`test:acceptance`、`build:sea`（Node SEA 单文件二进制，`scripts/build-sea.mjs` → `dist/mup-<version>-darwin-x64`；后补，2026-12-07）；dependencies 为空，devDependencies 仅 typescript/esbuild/vitest/@types/node（后补 esbuild/postject 等构建依赖） |
 | tsconfig.json | ESM（`"module":"NodeNext"`、`"moduleResolution":"NodeNext"`）、strict、target ES2022 |
 | esbuild.config.mjs | bundle、platform=node、format=esm、outfile=dist/mup.js、banner `#!/usr/bin/env node`、json loader 内联 schema；不 external 任何东西（NF2/NF3） |
 | vitest.config.ts | include src/**（单测）与 tests/（集成）；单测直接 import TS 源 |
@@ -562,4 +564,5 @@ Q4–Q16、Q18–Q20 按 p0-requirements §9 采用解释执行，无需再确�
 | 版本 | 日期 | 说明 |
 |------|------|------|
 | 0.1 | 2026-12-06 | 首版：七项关键决策、四模块文件清单、核心类型、8 命令调用映射、数据布局/原子写/锁、退出码映射、测试策略、M0–M7 实现顺序、技术风险 |
+| 0.2.x | 2026-12-07 | 文首历史同步注记（本档为 P0 基线，后续演进见 D13–D18 / cli-spec v0.3）；§2.6 补记 `build:sea` 与 devDependencies 演进（t33 二进制分发）；launcher 曾于 v0.3 引入、0.3.1 撤销（D17），本档无此模块 |
 | 0.2 | 2026-12-06 | 并入 Captain 裁决：A8（repo 命令入 P0，config 可写）、A9（https 下载 + http 拒绝，platform/download.ts）、A10（签名信息性校验，platform/verify.ts + InstalledRecord.signature）；A11 模块边界对齐 t3/t4/t5（index.ts 独立）；退出码表、测试策略（https 本地服务）、实现顺序（M0–M8）与风险表相应更新；§10 记录裁决与需求文档修订点 |

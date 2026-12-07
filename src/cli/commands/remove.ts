@@ -40,7 +40,11 @@ export function runRemove(ctx: CommandContext): CommandOutcome {
       failed.push({ id, code: EXIT.NOT_FOUND, message: 'package "' + id + '" is not installed' });
       continue;
     }
-    targets.push({ id, version: record.version, path: record.path });
+    targets.push({
+      id,
+      version: record.version,
+      path: record.path,
+    });
   }
 
   const lines: string[] = [];

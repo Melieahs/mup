@@ -1,9 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Artifact, InstalledRecord, Manifest, SignatureInfo } from '../types.js';
 import { EXIT, MupError } from '../core/errors.js';
+import { assertValidId } from '../core/id.js';
 import { resolveRoot, rootPaths, isUnder, isUnsafePath } from '../core/paths.js';
+import { assertSafeVersion } from '../core/version.js';
 import { loadState, saveState, setInstalled, getInstalled, removeInstalled } from '../core/state.js';
 import { loadConfig, installDirOf } from '../core/config.js';
 import { acquireArtifact, verifySha256 } from './download.js';
@@ -78,6 +80,24 @@ function cacheFileName(id: string, version: string, format: Artifact['format']):
   return id + '-' + version + '.' + ext;
 }
 
+function randomSuffix(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+/**
+ * When a forced replace cannot put the previous bundle back, say where it is:
+ * the old .app is displaced inside targetDir and must not disappear silently.
+ */
+function withRestoreNote(err: unknown, keptAt: string | null): unknown {
+  if (keptAt === null) return err;
+  const note = '; the previous bundle is kept at ' + keptAt;
+  if (err instanceof MupError) {
+    return new MupError(err.code, err.message + note, { reason: err.reason, hint: err.hint });
+  }
+  if (err instanceof Error) return new MupError(EXIT.RUNTIME, err.message + note);
+  return new MupError(EXIT.RUNTIME, String(err) + note);
+}
+
 function assertSupported(artifact: Artifact, id: string): void {
   if (artifact.type === 'pkg' || artifact.format === 'pkg') {
     throw new MupError(EXIT.UNSUPPORTED, 'pkg install is not supported yet', {
@@ -115,6 +135,10 @@ function assertSupported(artifact: Artifact, id: string): void {
  * so the CLI can print them (requirements 5.4 step 8 / A17).
  */
 export async function installPackage(req: InstallRequest): Promise<InstallOutcome> {
+  // id and version become file names (cache file, target bundle); reject a
+  // forged CFBundleVersion or index entry before touching anything.
+  assertValidId(req.id, 'install target');
+  assertSafeVersion(req.version, 'install of ' + req.id);
   const root = resolveRoot(req.root);
   const paths = rootPaths(root);
   assertSupported(req.artifact, req.id);
@@ -179,6 +203,12 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
       hint: 'choose another install.dir in config.json or fix permissions',
     });
   }
+  // A forced replace must never lose the old bundle: move it aside inside
+  // targetDir (same volume, so rename is atomic) and delete it only after the
+  // new bundle is installed. --no-backup skips the long-term copy in
+  // backups/<id>/, not this safety net, so a failed download/verify still
+  // leaves the previous version running.
+  let displaced: string | null = null;
   if (pathExists(req.targetPath)) {
     if (!req.force) {
       throw new MupError(EXIT.RUNTIME, 'target exists and is not managed by mup: ' + req.targetPath, {
@@ -186,7 +216,18 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
         hint: 'move the bundle away, or run mup remove if it is managed by mup',
       });
     }
-    rmRf(req.targetPath);
+    displaced = path.join(
+      req.targetDir,
+      '.mup-replaced-' + path.basename(req.targetPath) + '-' + String(process.pid) + '-' + randomSuffix(),
+    );
+    try {
+      renameSync(req.targetPath, displaced);
+    } catch (err) {
+      throw new MupError(EXIT.RUNTIME, 'failed to move the existing bundle aside: ' + req.targetPath, {
+        reason: (err as Error).message,
+        hint: 'the installed bundle was left untouched',
+      });
+    }
   }
   const workDir = mkdtempSync(path.join(tmpdir(), 'mup-unpack-'));
   const warnings: string[] = [];
@@ -246,6 +287,14 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
       signature,
     };
     saveState(setInstalled(loadState(root), req.id, record), root);
+    if (displaced !== null) {
+      // The new bundle is in place and recorded; the displaced one is garbage.
+      try {
+        rmRf(displaced);
+      } catch {
+        warnings.push('could not delete the replaced bundle at ' + displaced + '; remove it manually');
+      }
+    }
     return {
       id: req.id,
       version: req.version,
@@ -259,14 +308,24 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
       plan,
     };
   } catch (err) {
-    if (copied) {
+    // A failed replace must leave the disk at the previous version: drop the
+    // half-installed bundle, then move the displaced one back. If the rename
+    // back fails the error names where the old bundle is instead of losing it.
+    try {
+      if (pathExists(req.targetPath)) rmRf(req.targetPath);
+    } catch {
+      /* best effort: never leave a half-installed bundle behind */
+    }
+    let keptAt: string | null = displaced;
+    if (displaced !== null) {
       try {
-        rmSync(req.targetPath, { recursive: true, force: true });
+        renameSync(displaced, req.targetPath);
+        keptAt = null;
       } catch {
-        /* best effort: do not leave a half-installed bundle behind */
+        /* keep the note: the caller learns where the old bundle is */
       }
     }
-    throw err;
+    throw withRestoreNote(err, keptAt);
   } finally {
     try {
       rmSync(workDir, { recursive: true, force: true });

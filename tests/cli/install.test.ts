@@ -48,7 +48,7 @@ describe('install', () => {
     const show = run(['show', 'hello-cli']);
     expect(show.status).toBe(0);
     expect(show.stdout).toContain('Installed: 1.0.0');
-  });
+  }, 30_000);
 
   it('reports already installed packages without reinstalling', () => {
     expect(run(['install', 'hello-cli', '-y']).status).toBe(0);

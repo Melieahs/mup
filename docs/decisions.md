@@ -234,3 +234,34 @@
 **影响**：新增 `src/repo/tap.ts`、`src/converter/ruby.ts`，`RepoConfig/RepoMeta.kind` 增加 `tap`；已知限制：只支持 GitHub tap（不支持任意 git 主机）、每次 `update` 重新下载 tarball（无增量）、`hdiutil` 挂载带 SLA 的 dmg 时自动回答 `Y`。
 
 
+---
+
+## D17 撤销终端启动器（launcher shim）（2026-12-07）
+
+**背景**：v0.3（P1 阶段一，t24/t25/t28/t29）实现了终端启动器：install 后在 `~/.local/bin`（config.json `bin.dir` 可覆盖）生成与包 id 同名的 shim（`exec /usr/bin/open <已装 .app> "$@"`），终端输入包 id 即可启动应用。0.3.0 发布后用户实测发现：部分应用安装或首次运行后自带的 CLI 替身（应用自装的工具链等）也放在 `~/.local/bin`，与 mup 的同名 shim 冲突。
+
+**决定**：整体撤销终端启动器（t31）：
+1. 删除 `src/platform/launcher.ts` 与 launcher 相关测试（3 个测试文件）。
+2. `Config` 移除 `bin`/`binDirOf`（坏 `bin.dir` 不再报 corrupt config）；`InstalledRecord` 移除 `launcher` 字段。
+3. install/remove/upgrade 不再创建、清理 shim，不再输出 PATH/shim 提示（`note: run "<id>" from ...`、`note: removed the old launcher at ...` 全部消失）。
+4. Launch Services 注册（register.ts）保留，与应用是否由 mup 安装无关。
+5. 测试基线 32 文件 276 项 → 29 文件 249 项（`npm run build && npx vitest run` exit 0；端到端 repo add→install→list→show→update→upgrade→remove 实测无 shim、无 ~/.local 创建、installed.json 无 launcher）。
+
+**理由**：mup 无法预知哪些应用会自带 CLI 替身，也无法协调用户 PATH 中已存在的同名命令；shim 收益不稳定，且可能遮蔽或破坏应用自身功能。启动已装应用的职责交还给用户（`open <app>`）与应用自身（自带的 CLI）。
+
+**影响**：README、cli-spec（§2.3 注记与已撤销小节、§2.4 remove 注记）与 p0-release-notes（§10）中 launcher 相关描述全部删除或标注「已撤销」；upgrade/hold/unhold/clean/autoremove 与 `list --upgradable` 不受影响；旧安装记录里残留的 `launcher` 字段被忽略（向后兼容）。
+
+---
+
+## D18 二进制分发用 Node SEA（2026-12-07）
+
+**背景**：用户希望能拿到一个不需要 Node 的单文件 mup 可执行文件分发（npm 方式要求先装 Node ≥ 20）。候选：Node SEA（Single Executable Application）、Bun、Deno compile、pkg。
+
+**决定**：采用 Node SEA（t33）:
+1. `scripts/build-sea.mjs`：esbuild 把编译后的 ESM 入口 bundle 成 CJS → `node --experimental-sea-config` 生成 SEA blob → postject 注入 Node 二进制副本（macOS 必须显式 Mach-O segment `NODE_SEA` + sentinel fuse，否则启动即段错误）→ `codesign --sign -` ad-hoc 签名（Node 自身签名被修改后 macOS 会杀掉未重签的二进制）。
+2. `package.json` 新增 `build:sea`；CI 工作流 `.github/workflows/build-binary.yml`（macos-15-intel、Node 24，手动或 `v*` tag 触发）上传 artifact `mup-darwin-x64`，不自动创建 Release（维护者校验后手动发布）。
+3. 产物 `dist/mup-<version>-darwin-x64`，约 80 MB（内嵌 Node 运行时）；二进制与 npm 方式功能完全一致，二者并存。
+
+**理由**：SEA 是 Node 官方方案，与现有「TypeScript + Node + esbuild」零依赖工具链同构，不引入 Bun/Deno 新运行时与新的运行时差异；pkg 不再积极维护，Deno/Bun 需要额外适配层且改变运行时行为假设。已知代价：体积约 80 MB、仅构建目标平台（当前 darwin-x64，arm64 需 Apple Silicon runner）、ad-hoc 签名未公证（无 Apple Developer ID，首次运行需右键打开或 `xattr -d com.apple.quarantine`）。
+
+**影响**：README 新增「二进制安装（可选）」小节；release-notes §10.7；src/index.ts 需保持无 top-level await（SEA 入口限制）；测试 `tests/sea/build.test.ts` 静态校验产物与签名。

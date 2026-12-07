@@ -231,6 +231,9 @@ exit=0
 | 2026-12-07 | 0.2.0 | HTTPS 软件源（`repo add <https:// URL>`）、`mup-cask-convert` 独立转换器、官方源构建与 CI 模板；converter F1(high) `install.target` 错位修复（详见 §8） |
 | 2026-12-07 | 0.2.1 | GitHub Cask tap 简写 `repo add <owner>/<tap>`（客户端静态解析 `.rb`，D16）；带 SLA 的 dmg 自动确认；测试 24 文件 206 项（详见 §9） |
 | 2026-12-07 | 0.2.2 | `update` 的 `Hit:` 行按源递增编号（原先硬编码 `Hit:1`）；tap 的 `conflicts_with` 提示由每包一行合并为每源一行（`not enforced`） |
+| 2026-12-07 | 0.3.0 | P1 阶段一：终端启动器（~/.local/bin shim + bin.dir 配置）、upgrade（备份/失败回滚/跳过策略/TeamID 阻断）、hold/unhold、clean、autoremove、list --upgradable；t25 findings F1–F4/F7 修复（详见 §10：launcher 于 0.3.1 撤销） |
+| 2026-12-07 | 0.3.1 | 撤销终端启动器（launcher shim）：0.3.0 发布后发现与部分应用自带的 CLI 替身（~/.local/bin）冲突，整体移除（详见 §10.6 与 decisions.md D17）；upgrade/hold/unhold/clean/autoremove 与 list --upgradable 保留 |
+| 2026-12-07 | 0.3.2 | Node SEA 单文件二进制分发（`npm run build:sea` → `dist/mup-<version>-darwin-x64`，约 80 MB，ad-hoc 签名未公证；CI `build-binary` 工作流上传 artifact，详见 §10.7 与 decisions.md D18） |
 
 ## 8. v0.2 增量发布说明（2026-12-07）
 
@@ -305,3 +308,82 @@ npm run build && npx vitest run   →  Test Files 24 passed (24), Tests 206 pass
 2. 每次 `update` 重新下载 tarball 并全量转换（无增量缓存）。
 3. 静态解析只覆盖常用 DSL 子集：`preflight`/`postflight`/`conflicts_with`/未识别 artifact 记入 Manifest 的 `unsupported`；`sha256 :no_check` 记为无校验值（安装警告）。
 4. `arch/OS 兼容版本回退`（应用停止发布 x86_64 时安装最后一个支持本机的版本）尚未实现，已列入 P2。
+## 10. v0.3 增量发布说明（2026-12-07）：P1 阶段一（upgrade / hold / clean / autoremove：launcher 于 0.3.1 撤销）
+
+本节记录 P1 阶段一（t24 实现、t25 独立验证、t28 修复、t29 复审通过）的增量能力。本节写入者：software-architect（仅写本文件与 README.md，未改任何源码）。所有输出样例来自隔离环境实测（[`docs/p1-test-report.md`](p1-test-report.md) v1.1）。
+
+### 10.1 新能力
+
+| 能力 | 说明 | 参考 |
+|------|------|------|
+| 终端启动器（launcher）【0.3.1 已撤销，本行仅存历史】 | install 完成后在 `~/.local/bin`（config.json `bin.dir` 可覆盖，须为 $HOME 内绝对路径）生成与包 id 同名的可执行 shim（`# mup launcher` 标记 + `exec /usr/bin/open <已装 .app> "$@"`）；remove 按安装记录的 `launcher` 字段清理（兼容 bin.dir 变更）；upgrade 检测 bin.dir 变更并提示 `removed the old launcher at ... (bin.dir changed)`；同名外来文件不被覆盖或删除；应用运行中 remove 报错保护 | 已撤销（0.3.1 删除该模块，见 10.6） |
+| `mup upgrade` | 升级已安装包：先备份到 `backups/<id>/<version>/`，失败自动回滚（实测坏 SHA-256 → exit 4 + `restored the previous version`）；`--no-backup` 跳过长期备份；held / `update.strategy: self` / `disabled` / 索引不存在跳过并给 note；版本以磁盘 bundle 实际版本为准，不安全版本字符串（含 `/`）拒绝升级 exit 1；TeamID 变化阻断（`--allow-signature-change` 覆盖，端到端路径未实测，见 10.3） | `src/cli/commands/upgrade.ts`、§4.3–4.5 |
+| `mup hold` / `unhold` | 暂停 / 恢复包的 mup 升级，写入 `installed.json` 的 `hold` 字段；幂等（`is already held` / `is already unheld`）；支持 `--dry-run`；被 hold 的包在 `mup list` 状态列显示 `held` 并给 note | §4.7–4.8 |
+| `mup clean` | 清空 `cache/` 下载缓存（不动索引与安装记录）；默认交互确认 `[y/N]`（非交互 EOF → exit 5，hint `pass -y to assume yes`）；支持 `--dry-run` / `--json`；扫描/统计/删除均在锁内 | §4.9 C-01–C-05 |
+| `mup autoremove` | 清理不再对应已装版本的备份与孤儿缓存文件；持锁后重建删除计划；支持 `--dry-run` / `--json`（`data = {backupsRemoved, cacheRemoved, freedBytes}`） | §4.9 A-01–A-05 |
+| `mup list --upgradable` | 只列有新版本的包，表头 `Package Installed Available Status Source`；无可升级输出 `No packages are upgradable.` | §4.7 |
+
+### 10.2 本轮变更点（t25 findings 修复落地）
+
+- **F1(high)**：磁盘版本字符串逃逸备份目录——升级前校验版本段安全性，不安全版本（如 `../../escape`）拒绝升级 exit 1（`error: refusing to upgrade <id>: unsafe version ...`），备份树不再可逃逸（实测 K-05'）。
+- **F2(high)**：`--no-backup` 升级失败不再丢旧 app——失败时旧 bundle 保留且安装记录一致（实测 K-04'）。
+- **F3(medium)**：clean 与 autoremove 的删除计划改为持锁后重建（autoremove 锁内 buildPlan+deletePlan；clean 扫描/统计/删除全部移入锁内）。
+- **F4(low)**：bin.dir 变更后旧目录 launcher 残留——remove 按安装记录的 `launcher` 路径清理，upgrade 清理旧位置 shim 并提示。（→ 0.3.1 随 launcher 撤销一并移除）
+- **F7(low)**：upgrade 失败时不再打印 `0 upgraded, 0 newly installed, 0 to remove.` 成功汇总行。
+- launcher id 校验（`assertValidId`）三处覆盖，防止 id 写到 bin 目录之外。（→ 0.3.1 随 launcher 撤销一并移除）
+
+### 10.3 限制与已知问题（v0.3）
+
+| # | 级别 | 说明 |
+|---|------|------|
+| 1 | 未覆盖 | TeamID 变化阻断升级（`--allow-signature-change`）未做端到端实测：本机缺带 teamId 的真实签名样本（fixture 为 ad-hoc 签名）；行为按实现与单测（`src/platform/signature.ts` + `tests/platform/signature.test.ts`），补测列入 P1 阶段二 backlog（p1-test-report AC6） |
+| 2 | backlog | `repo remove` 后未 `update` 时 upgrade 使用 stale 索引（提示 `already at X` 而非 `not in the package index`；`mup update` 可恢复）——F5 low |
+| 3 | backlog | 多包批量命令部分失败时 `--json` 仍 `ok:true` 且退出码非 0，与 P0 需求 §4.3 失败外壳的语义差异待裁决——F6 low（观察项） |
+| 4 | 边界 | pkg artifact 实测（2026-12-07 复核）：合法 pkg manifest 可进入索引，install 在 V10 校验处拒绝并退出 7（t25 E-11 的 exit 3 观察项已更正）；converter 对 pkg cask 仍记 skipped、不产出 manifest |
+| 5 | 边界 | 升级仅限 mup 索引中的版本；无参数 `mup upgrade`（升级全部）在实现支持，但 t25 黑盒报告只实测了单包路径 |
+| 6 | 继承 | v0.1.0 的 L1–L4 与 R2-1/R2-2、v0.2 的 §8.3 各项继续有效 |
+
+### 10.4 升级到本版的行为变化
+
+- `install` 开始在 `~/.local/bin` 生成启动器 shim，并在 shim 目录不在 PATH 时给 `note: run "<id>" from <dir> ...` 提示；不希望 shim 时暂无关闭开关（remove 会清理）。（→ 0.3.1 已撤销，install 不再生成 shim）
+- `config.json` 新增可选 `bin.dir`（默认 `~/.local/bin`）；非法值（相对路径或 $HOME 之外）导致所有命令报 `corrupt config file` exit 1——修复或删除该字段即可恢复。（→ 0.3.1 已撤销，`bin` 键已移除）
+- `state/installed.json` 记录新增 `launcher` 路径与 `hold` 字段；旧记录缺这两个字段可正常工作。（→ 0.3.1 `launcher` 字段移除，`hold` 保留）
+- 出现新数据目录 `backups/<id>/<version>/`（upgrade 备份）；`mup autoremove` 会清理其中不再对应已装版本的条目。
+- 新命令 `upgrade`/`hold`/`unhold`/`clean`/`autoremove` 与 `list --upgradable` 注册到 `mup help`；写命令在锁冲突时统一 exit 6。
+
+### 10.5 验证
+
+```
+npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；launcher 撤销前基线为 32 files / 276 tests，撤销并新增 SEA 测试后以此为准；tsc --noEmit 通过）
+隔离环境（独立 HOME/MUP_ROOT + file:// fixture 源，t25 报告 v1.1）：
+  install -y hello-cli        → 1 installed；shim 写入 ~/.local/bin/hello-cli（0755）+ PATH note（→ 0.3.1 已撤销）
+  upgrade hello-cli --dry-run → Would upgrade ...（零写入）
+  upgrade hello-cli -y        → 1 upgraded, 0 newly installed, 0 to remove.（备份保留）
+  upgrade --no-backup + 坏 sha → exit 4，旧 app 保留（F2 关闭复测）
+  hold / unhold（含幂等）      → 1 held, 0 unchanged. / already held / unheld
+  list --upgradable           → 表头 + upgradable/held 状态行
+  clean（dry-run / -y / 无缓存）→ Would free / Freed / Nothing to clean.
+  autoremove（dry-run / -y）   → Would free 3.7 KB from 2 backup(s) and 1 cache file(s). / Freed ...
+  锁冲突（持锁 + 写命令）      → exit 6，含 pid/reason/hint
+  错误路径 11 条               → 退出码 1/2/3/4/5/6 均符合预期（pkg manifest 安装为 exit 7，见 §10.3 第 4 项）
+```
+
+### 10.6 0.3.1：撤销终端启动器（launcher，2026-12-07）
+
+0.3.0 发布后（同日）撤销 §10.1 的终端启动器能力（decisions.md D17；t31 实现）。原因：部分应用自带的 CLI 替身也放在 `~/.local/bin`，与 mup 生成的同名 shim 冲突，mup 无法预知也无法协调，收益不稳定。
+
+- 移除范围：`src/platform/launcher.ts` 与 3 个 launcher 测试文件删除；`config.json` 的 `bin` 键（`bin.dir`）与 `state/installed.json` 的 `launcher` 字段移除；install/remove/upgrade 不再创建/清理 shim、不再输出 PATH 提示；坏 `bin.dir` 不再报 corrupt config。
+- 保留：`upgrade`/`hold`/`unhold`/`clean`/`autoremove` 与 `list --upgradable`（§10.1 其余行全部有效）；Launch Services 注册保留；§10.2 的 F1/F2/F3/F7 修复与 §10.3 限制表不受影响。
+- 行为变化：旧版本安装记录中残留的 `launcher` 字段被忽略；启动已装应用请使用 `open <app>` 或应用自带的 CLI。
+- 验证：`npm run build && npx vitest run` → 29 文件 249 项全绿 exit 0（t31）；端到端 repo add→install→list→show→update→upgrade→remove 实测无 shim、无 ~/.local 创建、installed.json 无 launcher。
+
+### 10.7 0.3.2：二进制分发（Node SEA，2026-12-07）
+
+新增单文件二进制构建与 CI 分发链路（t33，decisions.md D18）：
+
+- 构建方式：`npm run build:sea`（`scripts/build-sea.mjs`）：esbuild 把编译后的入口 bundle 成 CJS → `node --experimental-sea-config` 生成 SEA blob → postject 注入 Node 二进制副本（Mach-O segment `NODE_SEA`，sentinel fuse）→ `codesign --sign -` ad-hoc 签名；产物 `dist/mup-<version>-darwin-<arch>`。
+- 获取：GitHub Actions `build-binary` 工作流（`.github/workflows/build-binary.yml`，手动触发或 `v*` tag 触发，macos-15-intel + Node 24）构建并以 artifact `mup-darwin-x64` 上传；不自动创建 Release，由维护者校验后手动发布。
+- 平台限制：当前仅 darwin-x64（Intel mac）；arm64 需实测可用的 Apple Silicon runner。
+- 签名限制：ad-hoc 签名未公证——首次运行可能被 Gatekeeper 拦截（右键 → 打开，或 `xattr -d com.apple.quarantine <binary>`）。
+- 二进制不需要 Node；与 npm 方式（`node dist/mup.js`）功能一致，二者并存按需选择。体积约 80 MB（内嵌 Node 运行时）。
+- 验证：build / build:sea / vitest 全部 exit 0（30 文件 253 项）；`env -i` 隔离环境下二进制 repo add→install -y→list→show→remove 生命周期实测 exit 0，`--version` 输出正常。

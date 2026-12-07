@@ -43,6 +43,7 @@ export interface RootPaths {
   indexDir: string;
   indexPath: string;
   cacheDir: string;
+  backupsDir: string;
   stateDir: string;
   stateFile: string;
   locksDir: string;
@@ -58,6 +59,7 @@ export function rootPaths(root: string = resolveRoot()): RootPaths {
     indexDir: path.join(abs, 'index'),
     indexPath: path.join(abs, 'index', 'index.json'),
     cacheDir: path.join(abs, 'cache'),
+    backupsDir: path.join(abs, 'backups'),
     stateDir: path.join(abs, 'state'),
     stateFile: path.join(abs, 'state', 'installed.json'),
     locksDir: path.join(abs, 'locks'),

@@ -30,7 +30,7 @@ describe('version and help', () => {
   it('prints mup, node and root versions without creating the data dir', () => {
     const result = run(['version']);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('mup 0.1.0');
+    expect(result.stdout).toContain('mup 0.3.2');
     expect(result.stdout).toContain('root ' + sb.root);
     expect(existsSync(sb.root)).toBe(false);
   });
@@ -42,7 +42,7 @@ describe('version and help', () => {
     expect(payload.ok).toBe(true);
     expect(payload.command).toBe('version');
     const data = payload.data as Record<string, unknown>;
-    expect(data.mupVersion).toBe('0.1.0');
+    expect(data.mupVersion).toBe('0.3.2');
     expect(data.dataDir).toBe(sb.root);
     expect(String(data.nodeVersion)).not.toMatch(/^v/);
   });
@@ -92,12 +92,14 @@ describe('usage errors', () => {
     expect(result.stderr).toContain('需要');
   });
 
-  it('exits 2 for unsupported list --upgradable', () => {
-    expect(run(['list', '--upgradable']).status).toBe(2);
+  it('accepts list --upgradable since P1 (empty index)', () => {
+    const result = run(['list', '--upgradable']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('No packages are upgradable');
   });
 
-  it('reports unsupported P0 commands with exit 7', () => {
-    const result = run(['upgrade']);
+  it('reports commands outside P0/P1 with exit 7', () => {
+    const result = run(['purge']);
     expect(result.status).toBe(7);
     expect(result.stderr).toContain('未实现');
   });
@@ -232,7 +234,7 @@ describe('platform gate and repo list (B17, A54)', () => {
   it('B17: MUP_FORCE_PLATFORM=darwin keeps working on macOS', () => {
     const result = runMup(['version'], { env: { ...sb.env, MUP_FORCE_PLATFORM: 'darwin' } });
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('mup 0.1.0');
+    expect(result.stdout).toContain('mup 0.3.2');
   });
 
   it('A54: repo list shows a type column per source', () => {

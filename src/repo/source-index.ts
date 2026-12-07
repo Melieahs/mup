@@ -13,7 +13,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { RepoIndex, RepoIndexEntry } from '../types.js';
 import { EXIT, MupError } from '../core/errors.js';
+import { ID_PATTERN } from '../core/id.js';
 import { isUnder } from '../core/paths.js';
+import { VERSION_PATTERN } from '../core/version.js';
 
 function invalid(sourcePath: string, detail: string): MupError {
   return new MupError(EXIT.RUNTIME, 'invalid repository at ' + sourcePath + ': ' + detail, {
@@ -48,12 +50,13 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Package id pattern, identical to manifest.schema.json: lower-case letters,
- * digits, dot, underscore and hyphen. Applied to index entries too because the
- * id becomes a file name (manifests/<id>.json) and a state key: "/", ".." or
- * an absolute path must be rejected here, not silently become a path.
+ * Package id pattern (core/id.ts), identical to manifest.schema.json:
+ * lower-case letters, digits, dot, underscore and hyphen. Applied to index
+ * entries too because the id becomes a file name (manifests/<id>.json) and a
+ * state key: "/", ".." or an absolute path must be rejected here, not silently
+ * become a path.
  */
-export const ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+export { ID_PATTERN };
 
 function parseEntry(value: unknown, index: number, sourceRoot: string, sourcePath: string): RepoIndexEntry {
   if (!isObject(value)) throw invalid(sourcePath, 'packages[' + index + '] must be an object');
@@ -67,6 +70,9 @@ function parseEntry(value: unknown, index: number, sourceRoot: string, sourcePat
   }
   if (typeof name !== 'string' || name === '') throw invalid(sourcePath, 'packages[' + index + '].name must be a non-empty string');
   if (typeof version !== 'string' || version === '') throw invalid(sourcePath, 'packages[' + index + '].version must be a non-empty string');
+  if (!VERSION_PATTERN.test(version)) {
+    throw invalid(sourcePath, 'packages[' + index + '].version must match ' + VERSION_PATTERN.source + ': ' + JSON.stringify(version));
+  }
   if (typeof manifest !== 'string' || manifest === '') throw invalid(sourcePath, 'packages[' + index + '].manifest must be a non-empty string');
   if (path.isAbsolute(manifest)) throw invalid(sourcePath, 'packages[' + index + '].manifest must be relative to the source root');
   const resolved = path.resolve(sourceRoot, manifest);
