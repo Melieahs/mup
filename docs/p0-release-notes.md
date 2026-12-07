@@ -399,3 +399,13 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - 示例个人源：[Melieahs/mup-personal](https://github.com/Melieahs/mup-personal)（`index.json` + `manifests/chrome-discrete-gpu.json`，artifact 由内网 nginx `http://192.168.1.2:8090/` 提供）。
 - 验证：`npm run build && npx vitest run` → 30 文件 257 项全绿 exit 0；隔离 HOME/MUP_ROOT 实测 `repo add https://raw.githubusercontent.com/Melieahs/mup-personal/main` → `install -y chrome-discrete-gpu`（360 MB zip，52 s，含解包）→ `list`（installed / mup-personal）→ 磁盘 `Google Chrome.app` 版本 158.0.8127.108，全部 exit 0；未开启开关时同一安装返回 exit 7。
 
+### 10.9 0.4.1：明文 HTTP 改为安装确认放行（2026-12-07）
+
+用户反馈「每次手动改 config.json 太麻烦，主要是方便自己装 app」。D19 的主路径因此从「配置开关」改为「安装确认」，`security.allowInsecureHttp` 保留为完全非交互场景的持久放行（decisions.md D19 修订段）：
+
+- `install`/`upgrade` 的确认提示会列出明文下载地址（`Note: these artifacts are downloaded over plain HTTP (sha256 is still verified):` 后跟 `id url`）；回答 `y`、或 `-y`/`--json`（视为确认）即放行本次安装；`n` 或 stdin 关闭以退出码 5 取消，不发起下载。
+- `show` 不再因 http artifact 拒绝（manifest 层 V5 只保留 URL 结构检查）。
+- warning 文案区分来源：`confirmed at install time` / `confirmed at upgrade time` / `allowed by config security.allowInsecureHttp`。
+- 新增 `tests/cli/insecure-http.test.ts` 6 项（-y 安装、交互 y、n、EOF、dry-run 提示、show），总数 31 文件 263 项。
+- 版本 0.4.1（`src/cli/env.ts` + `package.json`）。
+

@@ -283,3 +283,10 @@
 
 **影响**：`src/types.ts`（Config.security）、`src/core/config.ts`（校验 + `allowInsecureHttp()`）、`src/platform/download.ts`（`allowHttp`）、`src/platform/install.ts`（`allowInsecureHttp`）、`src/cli/commands/{install,upgrade,show}.ts`；测试 +3（257 项）；README 新增「个人源」小节；个人源示例仓库 [Melieahs/mup-personal](https://github.com/Melieahs/mup-personal)。
 
+**修订（0.4.1，2026-12-07，用户反馈）**：用户日常就是交互式装机，认为「每次手动改 `config.json` 太麻烦」。主路径改为安装确认，`security.allowInsecureHttp` 降级为完全非交互场景的持久放行：
+1. `install`/`upgrade` 的 manifest 校验一律传 `allowInsecureArtifacts: true`（V5 只保留 URL 结构检查）；`show` 同样不再因 http 拒绝。
+2. 确认提示追加明文下载地址清单（`Note: these artifacts are downloaded over plain HTTP (sha256 is still verified):` 后跟 `id url` 行）。回答 `y`、或 `-y`/`--json`（视为确认）即放行本次安装；回答 `n` 或 stdin 关闭则以退出码 5 取消，不发起任何下载。
+3. `download.ts` 仍以 `allowHttp` 作为最终开关；`platform/install.ts` 的 `assertSupported` 语义不变；`security.allowInsecureHttp` 仍可持久放行。
+4. warning 文案区分来源：`confirmed at install time` / `confirmed at upgrade time` / `allowed by config security.allowInsecureHttp`。
+5. 新增 `tests/cli/insecure-http.test.ts` 6 项：-y 安装、交互 y、n、EOF、dry-run 提示、show。
+

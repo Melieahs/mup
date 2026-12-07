@@ -133,7 +133,7 @@ export async function runShow(ctx: CommandContext): Promise<CommandOutcome> {
       manifest = loadManifest(manifestPath, {
         expectedId: id,
         home: homeDir(),
-        allowInsecureArtifacts: allowInsecureHttp(loadConfig(root).config),
+        allowInsecureArtifacts: true,
       });
     } catch {
       manifest = null;

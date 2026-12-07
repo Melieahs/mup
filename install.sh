@@ -6,7 +6,7 @@
 #   sh install.sh                  # auto: release binary if available, else build from source
 #   sh install.sh --binary         # force a prebuilt release binary (no Node needed at runtime)
 #   sh install.sh --source         # force a build from the GitHub tarball (needs Node >= 20 + npm)
-#   sh install.sh --version 0.4.0  # install a specific release version (binary mode)
+#   sh install.sh --version 0.4.1  # install a specific release version (binary mode)
 #   sh install.sh --dir ~/bin      # install somewhere else
 #   sh install.sh --force          # overwrite a foreign file named "mup"
 #

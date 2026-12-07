@@ -1,6 +1,6 @@
 {
   "name": "mup",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "macOS 原生 GUI 应用包管理器：纯 CLI、自有 JSON Manifest、APT 风格命令",
   "type": "module",
   "bin": {

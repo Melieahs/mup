@@ -55,7 +55,7 @@ mup <command> [arguments] [flags]
 
 ## 2. 命令
 
-> **实现状态（v0.4 对齐）**：已实现——update / install / remove / upgrade / hold / unhold / clean / autoremove / list（含 --upgradable）/ show / search / version / help / repo（本地 path、https URL、个人源 https 仓库、GitHub tap 简写；内网 http artifact 需 `security.allowInsecureHttp`）。未实现（描述保留为设计目标）——§2.5 purge、§2.12 doctor、§2.15 converter、§2.16 contribute。已实现命令的输出样例均来自隔离环境实测（docs/p1-test-report.md，v1.1）。
+> **实现状态（v0.4.1 对齐）**：已实现——update / install / remove / upgrade / hold / unhold / clean / autoremove / list（含 --upgradable）/ show / search / version / help / repo（本地 path、https URL、个人源 https 仓库、GitHub tap 简写；内网明文 http artifact 安装确认即放行）。未实现（描述保留为设计目标）——§2.5 purge、§2.12 doctor、§2.15 converter、§2.16 contribute。已实现命令的输出样例均来自隔离环境实测（docs/p1-test-report.md，v1.1）。
 
 ### 2.1 mup update
 
@@ -119,7 +119,7 @@ mup install <package>[@version]... [--force] [--no-quarantine] [--repo <name>] [
 - `@version` 指定历史版本（P1；P0 只支持最新）。
 - `--force`：重装或显式降级。
 - 缺省安装到 `~/Applications`，可用 `config.json` 的 `install.dir` 覆盖。
-- artifact 默认只接受 https:// 与 file://；个人源使用明文 http（如内网 CDN）时需在 `config.json` 开启 `security.allowInsecureHttp`，且 sha256 校验不变。
+- artifact 接受 https:// 与 file://；个人源使用明文 http（如内网 CDN）时，`install`/`upgrade` 会在确认提示中列出明文下载地址，回答 `y` 即放行（`-y`/`--json` 视为确认），回答 `n` 或 stdin 关闭则以退出码 5 取消；需要完全非交互时可在 `config.json` 设置 `security.allowInsecureHttp: true`。无论哪种方式 sha256 校验不变。
 - 安装前校验：SHA-256（有则校验）、签名、公证；quarantine 默认保留（见 D3）。
 - `--repo <name>`：指定从哪个源安装，用于多源同名冲突。
 - pkg 类型：索引构建阶段即被过滤（manifest 校验 reason `pkg artifacts are not supported`），`install` 报 not found，退出码 3。实现注记（v0.2）：v0.1 的「`unsupported`/退出码 7」为设计目标，`install` 的 UNSUPPORTED 分支当前不可达（实测 t25 E-11）。
@@ -306,7 +306,7 @@ mup repo remove <name>
 - **Cask 源缺少转换器时自动安装**（等同 `mup converter install cask`）；安装失败则中止添加，不留半成品源。
 - 本地源名规范化为 `<owner>/<name>`。
 - **个人源**：`mup repo add https://raw.githubusercontent.com/<owner>/<repo>/main` 可注册任意满足原生源布局（`index.json` + `manifests/`）的 https 仓库；artifact 可另行托管（公共 https、自建对象存储或内网 CDN）。
-- 明文 http artifact 默认拒绝（退出码 7）；在 `config.json` 设置 `security.allowInsecureHttp: true` 后允许下载与 https→http 重定向，sha256 仍强制校验，安装时 stderr 打印 warning。
+- 明文 http artifact：安装确认时列出下载地址，回答 y 放行（-y/--json 视为确认）；非交互环境可设 `security.allowInsecureHttp: true` 持久放行；取消（n/EOF）退出码 5。sha256 仍强制校验，安装时 stderr 打印 warning。
 - `repo add` 成功后自动执行一次该源同步。
 - `repo list` 输出：名称、类型、URL、优先级、状态（ok/error/disabled）、最近同步时间。
 - `repo remove` 只删本地副本与索引；已安装应用记录中的来源变 missing，升级时提示选择。

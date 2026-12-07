@@ -111,7 +111,7 @@ function diskVersionOf(id: string, record: InstalledRecord, stderrLines: string[
 export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
   const root = ctx.root;
   const config = loadConfig(root).config;
-  const allowHttp = allowInsecureHttp(config);
+  const configAllowHttp = allowInsecureHttp(config);
   const repoFilter = optionValue(ctx.args, 'repo');
   const noBackup = hasOption(ctx.args, 'no-backup');
   const allowSignatureChange = hasOption(ctx.args, 'allow-signature-change');
@@ -173,7 +173,7 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
         hostArch: arch,
         osVersion,
         phase: 'install',
-        allowInsecureArtifacts: allowHttp,
+        allowInsecureArtifacts: true,
       });
     } catch (err) {
       if (isMupError(err)) {
@@ -218,11 +218,6 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
         ),
       );
       continue;
-    }
-    if (allowHttp && isPlainHttpUrl(artifact.url)) {
-      stderrLines.push(
-        'warning: ' + id + ' downloads over plain HTTP (allowed by config security.allowInsecureHttp); integrity is still checked against the manifest sha256',
-      );
     }
     plans.push({ id, from: diskVersion, to: manifest.version, record, manifest, artifact, targetDir, targetPath, source: candidate.source });
   }
@@ -270,13 +265,28 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
   lines.push('The following packages will be upgraded:');
   for (const plan of plans) lines.push('  ' + plan.id.padEnd(12) + plan.from + ' -> ' + plan.to);
 
-  const proceed = confirmAction({
-    yes: ctx.yes,
-    json: ctx.json,
-    question: 'The following packages will be upgraded: ' + plans.map((plan) => plan.id + ' (' + plan.from + ' -> ' + plan.to + ')').join(', '),
-  });
+  const insecurePlans = plans.filter((plan) => isPlainHttpUrl(plan.artifact.url));
+  let prompt =
+    'The following packages will be upgraded: ' + plans.map((plan) => plan.id + ' (' + plan.from + ' -> ' + plan.to + ')').join(', ');
+  if (insecurePlans.length > 0) {
+    prompt +=
+      '\nNote: these artifacts are downloaded over plain HTTP (sha256 is still verified):\n' +
+      insecurePlans.map((plan) => '  ' + plan.id + ' ' + plan.artifact.url).join('\n');
+  }
+  const proceed = confirmAction({ yes: ctx.yes, json: ctx.json, question: prompt });
   if (!proceed) {
     throw new MupError(EXIT.CANCELLED, 'Aborted.', { hint: 'pass -y to assume yes' });
+  }
+  // Yes at the prompt (or -y/--json) is the opt-in for plain HTTP artifacts.
+  const allowHttpNow = configAllowHttp || insecurePlans.length > 0;
+  for (const plan of insecurePlans) {
+    stderrLines.push(
+      'warning: ' +
+        plan.id +
+        ' downloads over plain HTTP (' +
+        (configAllowHttp ? 'allowed by config security.allowInsecureHttp' : 'confirmed at upgrade time') +
+        '); integrity is still checked against the manifest sha256',
+    );
   }
 
   const upgraded: UpgradedPackage[] = [];
@@ -317,7 +327,7 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
           home,
           root,
           force: true,
-          allowInsecureHttp: allowHttp,
+          allowInsecureHttp: allowHttpNow,
           onProgress: (event) => progress.event(event),
         });
         progress.finish();

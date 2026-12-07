@@ -214,7 +214,7 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
 
   const root = ctx.root;
   const config = loadConfig(root).config;
-  const allowHttp = allowInsecureHttp(config);
+  const configAllowHttp = allowInsecureHttp(config);
   const candidates = loadCandidates(ctx, repoFilter);
   const state = loadState(root);
   const arch = hostArch();
@@ -279,7 +279,7 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
         hostArch: arch,
         osVersion,
         phase: 'install',
-        allowInsecureArtifacts: allowHttp,
+        allowInsecureArtifacts: true,
       });
     } catch (err) {
       if (isMupError(err)) {
@@ -302,11 +302,6 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
       else failed.push(fail(id, EXIT.RUNTIME, (err as Error).message));
       continue;
     }
-    if (allowHttp && isPlainHttpUrl(artifact.url)) {
-      stderrLines.push(
-        'warning: ' + id + ' downloads over plain HTTP (allowed by config security.allowInsecureHttp); integrity is still checked against the manifest sha256',
-      );
-    }
     plans.push({ id, version: manifest.version, targetDir, targetPath, manifest, artifact });
   }
 
@@ -325,6 +320,11 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
     for (const plan of plans) {
       lines.push('Would install ' + plan.id + ' (' + plan.version + ') to ' + plan.targetPath);
     }
+    for (const plan of plans) {
+      if (isPlainHttpUrl(plan.artifact.url)) {
+        stderrLines.push('note: ' + plan.id + ' would be downloaded over plain HTTP: ' + plan.artifact.url);
+      }
+    }
     lines.push('Dry run: nothing was changed.');
     return {
       data: {
@@ -342,17 +342,35 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
     };
   }
 
+  const insecurePlans = plans.filter((plan) => isPlainHttpUrl(plan.artifact.url));
+  let prompt =
+    'The following packages will be installed: ' + plans.map((p) => p.id + ' (' + p.version + ')').join(', ');
+  if (insecurePlans.length > 0) {
+    prompt +=
+      '\nNote: these artifacts are downloaded over plain HTTP (sha256 is still verified):\n' +
+      insecurePlans.map((plan) => '  ' + plan.id + ' ' + plan.artifact.url).join('\n');
+  }
   const proceed = confirmAction({
     yes: ctx.yes,
     json: ctx.json,
-    question:
-      'The following packages will be installed: ' + plans.map((p) => p.id + ' (' + p.version + ')').join(', '),
+    question: prompt,
     defaultYes: true,
   });
   if (!proceed) {
     throw new MupError(EXIT.CANCELLED, 'Aborted.', {
       hint: 'pass -y to assume yes',
     });
+  }
+  // Yes at the prompt (or -y/--json) is the opt-in for plain HTTP artifacts.
+  const allowHttpNow = configAllowHttp || insecurePlans.length > 0;
+  for (const plan of insecurePlans) {
+    stderrLines.push(
+      'warning: ' +
+        plan.id +
+        ' downloads over plain HTTP (' +
+        (configAllowHttp ? 'allowed by config security.allowInsecureHttp' : 'confirmed at install time') +
+        '); integrity is still checked against the manifest sha256',
+    );
   }
 
   const lock = acquireLock('install', root);
@@ -377,7 +395,7 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
           home,
           root,
           force: false,
-          allowInsecureHttp: allowHttp,
+          allowInsecureHttp: allowHttpNow,
           onProgress: (event) => progress.event(event),
         });
         progress.finish();
