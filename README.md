@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-**当前版本 0.4.1**（P0 于 v0.1.0 交付并验证），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。**v0.3 新增（P1 阶段一）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）、`hold`/`unhold`、`clean`、`autoremove`、`list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 [docs/decisions.md](docs/decisions.md) D17）。**v0.4 新增**：个人源（GitHub 托管索引 + 任意 artifact 服务器，含内网 HTTP CDN）、明文 http artifact 安装确认即放行（`-y`/`--json` 视为确认；持久信任可用 `security.allowInsecureHttp`，SHA-256 仍校验）、`list` 列宽自适应。Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试全绿（31 文件 263 项，含 SEA 版本一致性断言，当前以 `npm test` 输出为准），端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/p1-test-report.md`](docs/p1-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
+**当前版本 0.5.0**（P0 于 v0.1.0 交付并验证），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。**v0.3 新增（P1 阶段一）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）、`hold`/`unhold`、`clean`、`autoremove`、`list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 [docs/decisions.md](docs/decisions.md) D17）。**v0.4 新增**：个人源（GitHub 托管索引 + 任意 artifact 服务器，含内网 HTTP CDN）、明文 http artifact 安装确认即放行（`-y`/`--json` 视为确认；持久信任可用 `security.allowInsecureHttp`，SHA-256 仍校验）、`list` 列宽自适应。**v0.5 已交付**：`purge`（remove 的数据清理超集，见命令表）与 `doctor`（环境与状态自检）；两者含白名单校验、realpath 复验、中断续清 journal 与 `--json` 输出。Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试全绿（37 文件 330 项，含 SEA 版本一致性断言，当前以 `npm test` 输出为准），端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/p1-test-report.md`](docs/p1-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
 
 ## 安装
 
@@ -205,6 +205,7 @@ node bin/mup-cask-convert.mjs --input cask.json --output ./converted --index
 | `update [repo...]` | 同步已注册源的索引（读本地 index.json 合并） | `mup update` |
 | `install <pkg>...` | 安装（提示默认回车即装 `[Y/n]`、SHA-256 校验，zip/dmg；完成后注册 Launch Services） | `mup install hello-zip` |
 | `remove <pkg>...` | 卸载（只删 .app 本体与记录） | `mup remove -y hello-zip` |
+| `purge <pkg>...` | remove 的数据清理超集：先按 remove 删 .app 本体，再按 manifest 清理声明数据（`purge.paths`/`uninstall.paths` + bundleId 派生的标准 `~/Library` 目录）；默认移入废纸篓，声明路径白名单校验，`--dry-run` 预演，`--keep-user-data` 只删本体 | `mup purge -y hello-zip` |
 | `upgrade [pkg]...` | 升级已安装包（先备份到 `backups/<id>/<version>`，失败自动回滚；held / self 更新 / disabled 跳过并说明；TeamID 变化阻断） | `mup upgrade hello-zip --dry-run` |
 | `hold <pkg>...` / `unhold <pkg>...` | 暂停 / 恢复该包的 mup 升级（幂等；状态记入 installed.json） | `mup hold hello-zip` |
 | `clean [--dry-run]` | 清空下载缓存 `cache/`（不动索引与安装记录） | `mup clean` |
@@ -217,6 +218,9 @@ node bin/mup-cask-convert.mjs --input cask.json --output ./converted --index
 | `repo add <owner>/<tap>` | 注册 GitHub Cask tap（客户端静态转换，`--name` 可覆盖自动名） | `mup repo add deskflow/tap` |
 | `repo list` | 列出源与同步状态 | `mup repo list` |
 | `repo remove <name>` | 移除源（保留已安装记录） | `mup repo remove demo` |
+| `doctor [--json]` | 环境与状态自检：数据目录、config、各源可达性、锁、磁盘空间、外部工具、installed.json 与磁盘一致性、缓存大小；任一 FAIL 退出码 1 | `mup doctor` |
+
+`purge` 与 `remove` 的数据边界：`remove` 只删 .app 本体与安装记录；`purge` 在此之上按 manifest 声明（`purge.paths` / `uninstall.paths`）与 bundleId 派生的标准 `~/Library` 目录清理应用数据，默认移入废纸篓可恢复，且所有路径经过安全白名单校验（`~/Library/**`、`~/.config/**` 等隐藏目录、`/Library` 四个子根），绝不触碰 Documents/Desktop 等用户文件。
 
 全局选项：`-y/--yes`（跳过确认）、`--dry-run`（预演，零写入）、`--json`（单一 JSON 对象输出）、`-v`（详细）、`-q`（安静）、`--no-color`、`-h/--help`、`--version`。
 
@@ -261,12 +265,13 @@ $MUP_ROOT/
 
 **v0.4 已实现**：个人源（GitHub 托管索引 + 任意 artifact 服务器）、明文 http artifact 在安装确认时放行（`-y`/`--json` 视为确认，持久信任可用 `security.allowInsecureHttp`，SHA-256 仍校验）、`list` 列宽自适应（长版本号不再与状态列粘连）。
 
+**v0.5 已实现**：`purge`（remove 超集：app 阶段语义与 remove 完全一致，data 阶段按 manifest 声明与 bundleId 派生的标准 `~/Library` 目录清理，默认移入废纸篓、路径白名单 + realpath 复验、中断续清 journal、`--dry-run`/`--keep-user-data`/`--json`）、`doctor`（8 类检查 `[PASS]/[WARN]/[FAIL]`，FAIL 退出码 1，只读）。
+
 **不做**（详见 [`docs/p0-requirements.md`](docs/p0-requirements.md) §2 与 [`docs/cask-conversion.md`](docs/cask-conversion.md) §11）：
 
 - pkg 安装（converter 遇 pkg cask 记 skipped 不产出；客户端在索引阶段过滤该包，install 报 not found / 退出码 3）
-- `binary` / `manpage` 等 app/dmg/zip 之外的 artifact 类型（converter 标 unsupported）
-- `converter` / `contribute` 主命令与转换器管理（P1+；转换能力由独立 `mup-cask-convert` 提供）
-- `purge` / 用户数据清理（P2；`remove` 只删 .app 本体，`autoremove` 只清备份与缓存）
+- `binary` / `manpage` 等 app/dmg/zip/tar 之外的 artifact 类型（converter 标 unsupported）
+- `converter` / `contribute` 主命令与转换器管理（转换能力由独立 `mup-cask-convert` 提供）
 - 签名/公证强制校验（install 仅记录；upgrade 已做 TeamID 变化阻断，整体强制校验仍 P2）
 - GUI 界面（tap 简写已实现，见上）
 
@@ -314,7 +319,8 @@ mup/
 
 - **P0**：manifest 校验 + 原生源读取 + `install`（dmg/zip → .app）+ `list/show/search/remove` + 状态与锁 + `repo` 管理 + https 下载。
 - **0.2**：HTTPS 软件源 + `mup-cask-convert`（独立 CLI）+ 官方源构建与 CI 模板。
-- **0.3（当前，P1 阶段一，已完成）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）+ `hold/unhold` + `clean/autoremove` + `list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 D17）。
+- **0.3（P1 阶段一，已完成）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）+ `hold/unhold` + `clean/autoremove` + `list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 D17）。
+- **0.5（已完成）**：`purge`（remove 数据清理超集）+ `doctor`（环境与状态自检）。
 - **P1 阶段二（backlog）**：TeamID 阻断端到端补测（需真实签名样本，见 [`docs/p1-test-report.md`](docs/p1-test-report.md) AC6）、多包 `--json` 部分失败的 `ok` 语义统一（F6）、`repo remove` 后全局索引即时刷新（F5）。
-- **P2**：`converter` 管理命令与 `contribute`、签名/Gatekeeper 强制校验、`purge`、arch/OS 兼容版本回退（安装最后一个支持本机的版本）。
-- **P3**：`doctor`、补全、man、CI 矩阵。
+- **P2**：`converter` 管理命令与 `contribute`、签名/Gatekeeper 强制校验、arch/OS 兼容版本回退（安装最后一个支持本机的版本）。
+- **P3**：补全、man、CI 矩阵。

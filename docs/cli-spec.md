@@ -1,6 +1,6 @@
 # mup CLI 规格 v0.3
 
-> 状态：随实现更新。P0 全部命令与 P1 阶段一命令（upgrade、hold/unhold、clean、autoremove、list --upgradable）已实现；§2.5 purge、§2.12 doctor、§2.15 converter、§2.16 contribute 为规划（描述保留为设计目标）。已实现命令的最终用法以 `mup help <cmd>` 为准；本版已将 P1 阶段一相关差异对齐实现并在小节内注明；原 v0.3 的终端启动器（launcher shim）已在 0.3.1 撤销（见 §2.3 注记与 docs/decisions.md D17）。
+> 状态：随实现更新。P0 全部命令、P1 阶段一命令（upgrade、hold/unhold、clean、autoremove、list --upgradable）与 v0.5.0 命令（purge、doctor）已实现；§2.15 converter、§2.16 contribute 为规划（描述保留为设计目标）。已实现命令的最终用法以 `mup help <cmd>` 为准；本版已将 P1 阶段一相关差异对齐实现并在小节内注明；原 v0.3 的终端启动器（launcher shim）已在 0.3.1 撤销（见 §2.3 注记与 docs/decisions.md D17）。
 
 ## 1. 全局约定
 
@@ -55,7 +55,7 @@ mup <command> [arguments] [flags]
 
 ## 2. 命令
 
-> **实现状态（v0.4.1 对齐）**：已实现——update / install / remove / upgrade / hold / unhold / clean / autoremove / list（含 --upgradable）/ show / search / version / help / repo（本地 path、https URL、个人源 https 仓库、GitHub tap 简写；内网明文 http artifact 安装确认即放行）。未实现（描述保留为设计目标）——§2.5 purge、§2.12 doctor、§2.15 converter、§2.16 contribute。已实现命令的输出样例均来自隔离环境实测（docs/p1-test-report.md，v1.1）。
+> **实现状态（v0.5.0 对齐）**：已实现——update / install / remove / purge / upgrade / hold / unhold / clean / autoremove / list（含 --upgradable）/ show / search / version / help / doctor / repo（本地 path、https URL、个人源 https 仓库、GitHub tap 简写；内网明文 http artifact 安装确认即放行）。未实现（描述保留为设计目标）——§2.15 converter、§2.16 contribute。已实现命令的输出样例均来自隔离环境实测（docs/p1-test-report.md，v1.1）。
 
 ### 2.1 mup update
 
@@ -143,15 +143,37 @@ mup remove <package>... [--dry-run] [--yes]
 
 ### 2.5 mup purge
 
-在 remove 基础上，清理 Manifest 明确声明的应用数据。
+在 remove 基础上，清理 Manifest 明确声明的应用数据。（已实现，v0.5.0）
 
 ```
-mup purge <package>... [--dry-run] [--yes] [--keep-user-data]
+mup purge <package>... [--dry-run] [--keep-user-data] [-y|--json]
 ```
 
-- 先列出将删除的每个路径（展开 `~` 与通配符），确认后执行。
-- 默认移入废纸篓（可恢复），`purge.trash=false` 的条目按声明直接删除。
-- `--keep-user-data`：只做 remove，给出“数据仍保留在”清单。
+- **app 阶段**与 `mup remove` 完全一致：删除安装记录中的 .app（校验记录路径、应用运行中拒绝）、从 installed.json 移除记录；0.3.1 起终端启动器（launcher shim）已撤销（decisions.md D17），故没有 shim 或 launchctl 派生清理。
+- **data 阶段**清理三类路径：`purge.paths`、`uninstall.paths`，以及按已安装 `bundleId` 派生的标准 `~/Library` 数据目录（Application Support、Caches、Containers、HTTPStorages、Logs、Saved Application State、WebKit，及 `Preferences/<bundleId>.plist`）；只处理实际存在的项。
+- **安全白名单**：data 路径解析后必须位于 `$HOME` 之下且仅允许 `~/Library/<name>`（至少两级）或以 `.` 开头的隐藏树（如 `~/.config/<name>`），或位于 `/Library/Application Support|Caches|Preferences|Logs` 之下且不等于这些根；`~/Documents`、`~/Desktop`、`~/.ssh`、`~/.zshrc`、`~/Library` 本身、`/System`、`/usr` 等系统位置、相对路径与裸 `~` 一律拒绝（`refusing to purge unsafe path`，退出码 1，零修改）。app 路径保持 `$HOME` 下宽松。
+- **通配符**：声明路径含 `*` 或 `?` 直接拒绝（`refusing to purge unsafe path`，退出码 1，Manifest 校验 V9 同样报错），请逐条列出真实路径。
+- **realpath 复验**：确认并执行任何修改之前，对每个存在的路径做真实位置复验（含符号链接解析），越界按不安全路径拒绝（退出码 1，零修改）。
+- 默认把数据移入 `~/.Trash`（可恢复；basename 重名追加 `YYYYMMDD-HHMMSS` 时间戳）；`purge.trash=false` 的条目按声明直接删除。
+- 确认提示逐条列出 app 与 data 路径；回答 `n` 或 EOF 取消，退出码 5，零修改；`-y`/`--json` 视为确认。
+- **中断恢复**：确认后 data 阶段开始前，计划写入 `$MUP_ROOT/state/purge-pending.json`，全部数据路径处理成功后删除；purge 启动时若发现该文件会先补完上次中断的清理（无需再次确认，持锁执行，失败项保留在 journal 供下次重试）。`--dry-run` 不恢复（只输出 `Would resume interrupted purge for <id> (N path(s))`，pending 与数据保留）；`--keep-user-data` 同样不恢复，提示 pending 因该 flag 处于 hold 状态。
+- `--keep-user-data`：只做 remove；`--json` 输出中 `data[].action` 为 `kept`（清单同时出现在 `kept` 数组），不移动任何数据。
+
+输出（确认通过后；`--dry-run` 时逐行改写为 `Would trash`/`Would remove`/`Would delete` 且零写入）：
+
+```
+The following paths will be purged:
+  app  /Users/me/Applications/Foo.app   (foo 1.2.3)
+  data /Users/me/Library/Caches/foo
+Trashed /Users/me/Library/Caches/foo
+Purged 1 package(s); 1 path(s) moved to the Trash, 0 deleted, 0 missing.
+```
+
+数据路径逐行动作：`Trashed <path>`（默认）、`Deleted <path>`（trash=false）、`Kept <path>`（--keep-user-data）、`Already missing: <path>`、`Failed: <path>`。
+
+`--json`：`data = {purged: [{id, version, app: {path, action}, data: [{path, action}]}], failed: [{id, code, message, hint?}], kept?: string[]}`；`action` 取值：app ∈ `removed|missing|failed`，data ∈ `trashed|removed|missing|failed|kept`。
+
+退出码：0 全部成功（含无事可做）；1 不安全路径 / Manifest 损坏 / 执行错误；3 包未安装；5 用户取消；10 部分失败（多包操作部分成功）。
 
 ### 2.6 mup search
 
@@ -273,13 +295,42 @@ self-cli unheld
 
 ### 2.12 mup doctor
 
-检查环境与配置。
+环境与状态自检（已实现，v0.5.0）。除创建缺失的 `$MUP_ROOT`（检查无法在目录不存在时进行）外只读；`--dry-run` 被全局接受但本就零写入。
 
 ```
 mup doctor [--json]
 ```
 
-检查项：数据目录可写、网络与源可达、磁盘空间、`hdiutil`/`codesign`/`spctl` 可用、Gatekeeper 状态、quarantine 处理开关、转换器安装与版本、各源状态（ok/error/disabled）、索引与磁盘安装记录的一致性。
+检查项（每项一行 `[PASS]`/`[WARN]`/`[FAIL]`，格式 `[状态] 名称: detail`，FAIL/WARN 行下可跟 `  hint: ...` 建议）：
+
+- **data directory**：`$MUP_ROOT` 存在、是目录、可写；缺失时自动创建（创建失败 FAIL）。
+- **config**：`config.json` 可解析；文件不存在 PASS（使用默认值）；解析/校验失败 FAIL（detail 带 JSON.parse/校验原因）。
+- **sources**：每个已配置源一行。本地原生源 `index.json` 缺失/损坏为 FAIL（`mup update` 也无法恢复）；https 源不可达（5s 超时）只 WARN（离线是正常状态）；成功时 PASS 并报告包数。
+- **lock**：无锁 PASS；陈旧锁（pid 不存活）WARN 并建议删除；活动锁 PASS 并显示持有 pid 与命令。
+- **disk space**：安装盘剩余空间低于 2 GiB 时 WARN。
+- **tools**：`hdiutil`/`codesign`/`spctl`/`plutil` 全部可用 PASS；缺失 WARN（列出缺哪些）。
+- **installed state**：installed.json 与磁盘一致性；记录对应的 .app 缺失 FAIL；`install.dir` 中存在非 mup 管理的 bundle 时仍 PASS，仅附注 `N bundle(s) ... are not managed by mup`（检测提示，不是错误）。
+- **cache**：缓存目录大小（只报告，不清理，清理用 `mup clean`）。
+
+输出样例：
+
+```
+[PASS] data directory: /Users/me/.mup
+[PASS] config: parsed /Users/me/.mup/config.json
+[PASS] main: https index.json reachable (3178 package(s))
+[PASS] lock: no lock file
+[PASS] disk space: 348.2 GB free
+[PASS] tools: hdiutil, codesign, spctl, plutil found
+[PASS] installed state: 3 record(s) OK
+[PASS] cache: 0 B
+8 passed, 0 warnings, 0 failed
+```
+
+末行汇总 `<N> passed, <N> warnings, <N> failed`。
+
+退出码：存在任一 FAIL → 1，否则 0。
+
+`--json`：`data = {checks: [{name, status, detail, hint?}], summary: {pass, warn, fail}}`。
 
 ### 2.13 mup version
 

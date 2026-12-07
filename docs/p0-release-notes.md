@@ -1,4 +1,6 @@
-# mup P0 发布说明（v0.1.0）
+# mup 发布说明（自 P0 / v0.1.0 起累计）
+
+> §1–§9 为 P0（0.1.0）发布说明；§10 起为后续增量版本（0.3.x、0.4.x、0.5.0）的记录，按版本顺序追加。
 
 - 日期：2026-12-06
 - 任务：t8 — P0 集成交付
@@ -409,4 +411,29 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - 新增 `tests/cli/insecure-http.test.ts` 6 项（-y 安装、交互 y、n、EOF、dry-run 提示、show），总数 31 文件 263 项。
 - `upgrade` 输出降噪：`update.strategy` 为 `self`/`disabled` 的包不再打印磁盘版本与记录不一致的 note；`already at X` 默认折叠为一行汇总（`N package(s) already at the latest version`），加 `-v` 才逐条列出。
 - 版本 0.4.1（`src/cli/env.ts` + `package.json`）。
+
+### 10.10 0.5.0：purge 与 doctor 进入命令面（2026-12-07）
+
+两个 P2 优先级命令提前落地为 v0.5.0 命令（cli-spec §2.5 / §2.12 同步为已实现，详见 `docs/p1-test-report.md` 与 decisions.md D19/D20）：
+
+**`mup purge <pkg>...`（remove 的数据清理超集）**
+
+- app 阶段语义与 `mup remove` 完全一致（删 .app、校验记录路径、拒运行中、移除 installed.json 记录）；data 阶段清理 `purge.paths`、`uninstall.paths` 与按已安装 `bundleId` 派生的标准 `~/Library` 目录（Application Support、Caches、Containers、HTTPStorages、Logs、Saved Application State、WebKit、`Preferences/<bundleId>.plist`），只处理实际存在的项。
+- **安全默认值**：所有 data 路径在确认提示前解析并校验——`$HOME` 下仅允许 `~/Library/<name>`（≥2 级）与深度 ≥2 的隐藏目录（如 `~/.config/<name>`），或 `/Library/Application Support|Caches|Preferences|Logs` 之下且不等于这些根；`~/Documents`、`~/Desktop`、`~/.ssh`、`~/Library` 本身、`/System`、`/usr` 等系统位置、相对路径、裸 `~` 与通配符（`*`/`?`）一律拒绝（退出码 1，零修改）；删除前对存在路径做 `realpath` 复验，符号链接越界同拒。
+- 默认移入 `~/.Trash`（重名追加时间戳，可恢复）；`purge.trash=false` 才直接删除。交互确认逐条列出 app 与 data 路径，`n`/EOF 取消（退出码 5，零修改），`-y`/`--json` 视为确认。
+- **中断续清**：确认后 data 阶段计划写入 `$MUP_ROOT/state/purge-pending.json`，完成后删除；下次 purge 自动补完（持锁、无需再确认）。`--dry-run` 与 `--keep-user-data` 均不触发恢复（pending 与数据保留）。
+- `--keep-user-data` 只做 remove；`--json` 输出 `{purged, failed, kept?}`，`data[].action` ∈ `trashed|removed|missing|failed|kept`。退出码：0 成功、1 不安全路径/坏 Manifest、3 未安装、5 取消、10 部分失败。
+
+**`mup doctor`（环境与状态自检，除创建缺失 `$MUP_ROOT` 外只读）**
+
+- 8 类检查，每项一行 `[PASS]/[WARN]/[FAIL]`（`[状态] 名称: detail` + hint）：data directory、config（解析失败 FAIL 并带原因）、sources（本地源 index 缺失 FAIL；https 源不可达 5s 超时只 WARN）、lock（陈旧锁 WARN）、disk space（<2 GiB WARN）、tools（`hdiutil`/`codesign`/`spctl`/`plutil` 缺失 WARN）、installed state（记录缺失 FAIL；`install.dir` 中非 mup 管理的 bundle 仅 PASS 附注 `not managed by mup`）、cache（只报告大小）。
+- 末行汇总 `<N> passed, <N> warnings, <N> failed`；存在任一 FAIL 退出码 1，否则 0。`--json` 输出 `{checks: [{name, status, detail, hint?}], summary: {pass, warn, fail}}`。
+
+验证：`npm run build` exit 0；全量 `npx vitest run` 37 文件 330 项全绿 exit 0（含 purge 28 项、doctor 11 项专项）；越界路径、symlink 白名单内逃逸、通配符、白名单正反例等对抗用例全部 exit 1 且零修改（`docs/p1-test-report.md` §16，R01–R10 PASS）。
+
+**已知限制（v0.5.0）**
+
+- `isAllowedHomePath` 对 `$HOME` 下任意隐藏二级路径放行，包括 `~/.Trash/<name>` 与 `$MUP_ROOT` 内的隐藏目录；一个恶意 manifest 因而可以声明删除 mup 自身状态（自伤，不跨用户）。当前判定为可接受风险，后续版本再收紧。
+- `--dry-run` 与 `--keep-user-data` 遇到待续清的 `purge-pending.json`、且该应用的 `installed.json` 记录已被上次中断的 purge 删除时，主流程仍会报 `package is not installed`（退出码 3）；这是信息性退出码，数据与 pending 均未改动，正常 `purge` 重跑即可完成续清（exit 0）。
+- 中断恢复完成、原安装记录已不存在时，`--json` 中该包的 `app` 为 `{path: "", action: "missing"}`（记录已删，无从得知原路径）。
 
