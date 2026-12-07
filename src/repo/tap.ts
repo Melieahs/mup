@@ -110,6 +110,7 @@ export function convertTapDirectory(
   const manifests = new Map<string, Manifest>();
   const skipped: string[] = [];
   const warnings: string[] = [];
+  const declaredConflicts: string[] = [];
   const files: string[] = [];
   walkRuby(casksRoot, files);
   for (const file of files) {
@@ -126,7 +127,17 @@ export function convertTapDirectory(
       skipped.push('cask ' + token + ': ' + (parsed.error ?? 'parse failed'));
       continue;
     }
-    for (const note of parsed.unsupported) warnings.push(token + ': ' + note.feature + ' — ' + note.reason);
+    for (const note of parsed.unsupported) {
+      // A cask declaring conflicts_with is information about the upstream
+      // package (surfaced by "mup show"), not a conversion problem: printing
+      // one warning per package on every "mup update" is pure noise. Fold all
+      // of them into a single line per tap.
+      if (note.feature === 'conflicts_with') {
+        declaredConflicts.push(token);
+        continue;
+      }
+      warnings.push(token + ': ' + note.feature + ' — ' + note.reason);
+    }
     const result = mapCask({
       token,
       id: token,
@@ -145,6 +156,13 @@ export function convertTapDirectory(
       version: manifest.version,
       manifest: 'manifests/' + manifest.id + '.json',
     });
+  }
+  if (declaredConflicts.length > 0) {
+    warnings.push(
+      declaredConflicts.length +
+        ' package(s) declare upstream conflicts (not enforced; see "mup show <id>"): ' +
+        declaredConflicts.join(', '),
+    );
   }
   entries.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
   return { entries, manifests, skipped, warnings };

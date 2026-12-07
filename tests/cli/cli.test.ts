@@ -159,6 +159,17 @@ describe('repositories', () => {
     expect((showPayload.data as Record<string, unknown>).source).toBe('local');
   });
 
+  it('numbers Hit lines across repositories', () => {
+    const second = makeNativeRepo();
+    repos.push(second);
+    expect(run(['repo', 'add', 'local', '--path', FIXTURE_REPO]).status).toBe(0);
+    expect(run(['repo', 'add', 'second', '--path', second.sourcePath]).status).toBe(0);
+    const update = run(['update']);
+    expect(update.status).toBe(0);
+    expect(update.stdout).toContain('Hit:1 local ');
+    expect(update.stdout).toContain('Hit:2 second ');
+  });
+
   it('rejects duplicate repositories with exit 1', () => {
     expect(run(['repo', 'add', 'local', '--path', FIXTURE_REPO]).status).toBe(0);
     const again = run(['repo', 'add', 'local', '--path', FIXTURE_REPO]);

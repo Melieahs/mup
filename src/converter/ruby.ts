@@ -476,7 +476,7 @@ export function parseCaskRuby(source: string, options: RubyParseOptions): RubyPa
         break;
       }
       case 'conflicts_with': {
-        unsupported.push({ feature: 'conflicts_with', reason: '上游声明冲突 ' + rest });
+        unsupported.push({ feature: 'conflicts_with', reason: 'declares a conflict with ' + rest + ' (upstream; not enforced by mup)' });
         break;
       }
       case 'caveats': {

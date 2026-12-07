@@ -78,8 +78,10 @@ export async function runUpdate(ctx: CommandContext): Promise<CommandOutcome> {
 
   const lock = acquireLock('update', root);
   try {
+    let hitNumber = 0;
     for (const repo of targets) {
-      lines.push('Hit:1 ' + repo.name + ' ' + repo.path + ' (' + repo.kind + ')');
+      hitNumber += 1;
+      lines.push('Hit:' + hitNumber + ' ' + repo.name + ' ' + repo.path + ' (' + repo.kind + ')');
       if (repo.kind !== 'native' && repo.kind !== 'tap') {
         stderrLines.push(
           'warning: repository "' + repo.name + '" is a cask source; the cask converter is P2, skipping',

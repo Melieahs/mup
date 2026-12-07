@@ -230,6 +230,7 @@ exit=0
 | 2026-12-06 | 0.1.0（最终验收） | t13 修复 F7r 错误双前缀与 A50 空配置索引；测试 135 项全绿；隔离环境 install→list→show→remove 冒烟通过 |
 | 2026-12-07 | 0.2.0 | HTTPS 软件源（`repo add <https:// URL>`）、`mup-cask-convert` 独立转换器、官方源构建与 CI 模板；converter F1(high) `install.target` 错位修复（详见 §8） |
 | 2026-12-07 | 0.2.1 | GitHub Cask tap 简写 `repo add <owner>/<tap>`（客户端静态解析 `.rb`，D16）；带 SLA 的 dmg 自动确认；测试 24 文件 206 项（详见 §9） |
+| 2026-12-07 | 0.2.2 | `update` 的 `Hit:` 行按源递增编号（原先硬编码 `Hit:1`）；tap 的 `conflicts_with` 提示由每包一行合并为每源一行（`not enforced`） |
 
 ## 8. v0.2 增量发布说明（2026-12-07）
 

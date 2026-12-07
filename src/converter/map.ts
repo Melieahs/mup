@@ -435,7 +435,7 @@ function conflictFeatures(conflicts: unknown): Feature[] {
     if (names.length > 0) parts.push(key + ': ' + names.join(', '));
   }
   if (parts.length === 0) return [];
-  return [{ feature: 'conflicts_with', reason: '上游声明冲突 ' + parts.join('; ') }];
+  return [{ feature: 'conflicts_with', reason: 'declares upstream conflicts: ' + parts.join('; ') + ' (not enforced by mup)' }];
 }
 
 function dedupeFeatures(features: Feature[]): Feature[] {
