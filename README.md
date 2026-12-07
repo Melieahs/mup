@@ -6,6 +6,60 @@
 
 **当前版本 0.3.2**（P0 于 v0.1.0 交付并验证），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。**v0.3 新增（P1 阶段一）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）、`hold`/`unhold`、`clean`、`autoremove`、`list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 [docs/decisions.md](docs/decisions.md) D17）。Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试全绿（30 文件 254 项，含 SEA 版本一致性断言，当前以 `npm test` 输出为准），端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/p1-test-report.md`](docs/p1-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
 
+## 安装
+
+### 一行安装（推荐）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Melieahs/mup/main/install.sh | sh
+```
+
+脚本会先尝试下载对应架构的 GitHub Release 二进制（当前为 `mup-<version>-darwin-x64`，运行时不需要 Node）；没有可用二进制时自动回退到从 GitHub 源码构建（需要 Node >= 20 与 npm）。默认安装到 `~/.local/bin/mup`；若该目录不在 `PATH` 中，脚本会打印提示。
+
+> `curl | sh` 会执行远端脚本。介意的话先下载审阅：`curl -fsSLO https://raw.githubusercontent.com/Melieahs/mup/main/install.sh && less install.sh && sh install.sh`。
+
+### 安装脚本参数
+
+在仓库内可直接运行 `./install.sh`：
+
+| 参数 | 行为 |
+|------|------|
+| （无参数） | 自动：优先下载 Release 二进制，不可用时从源码构建 |
+| `--binary` | 强制下载 Release 二进制（要求存在对应架构的 release asset） |
+| `--source` | 强制从源码构建（本地 checkout，或下载 GitHub tarball 后构建） |
+| `--version <v>` | 指定 Release 版本，如 `--version 0.3.2`（二进制模式） |
+| `--dir <path>` | 自定义安装目录（默认 `~/.local/bin`） |
+| `--force` | 覆盖已存在且不是 mup 的同名文件 |
+| `-h`, `--help` | 显示帮助 |
+
+环境变量：`MUP_INSTALL_DIR`、`MUP_REPO`、`MUP_VERSION`、`MUP_SRC`（本地源码目录）、`MUP_REF`（源码 ref，默认 `main`）。
+
+### 卸载
+
+```bash
+rm ~/.local/bin/mup          # 或安装时 --dir 指定的目录
+rm -rf ~/.mup                # 可选：安装记录、软件源、缓存与备份
+```
+
+### 手动安装 / 开发构建
+
+npm 上的 `mup` 包名已被其他项目占用，因此 mup 不通过 `npm install -g` 分发。克隆仓库后：
+
+```bash
+git clone https://github.com/Melieahs/mup.git && cd mup
+npm install && npm run build
+node dist/mup.js version       # 或 ./dist/mup.js <command>
+```
+
+自建单文件二进制（Node SEA，约 80 MB，目前仅 darwin-x64 已实测）：
+
+```bash
+npm run build && npm run build:sea
+./dist/mup-*-darwin-x64 version
+```
+
+二进制为 ad-hoc 签名、未公证；首次运行若被 Gatekeeper 拦截：右键 → 打开，或 `xattr -d com.apple.quarantine <binary>`。
+
 ## 环境要求
 
 - **macOS**（用户级安装，无需管理员权限；仅支持 darwin 平台）
@@ -29,21 +83,9 @@ alias mup="node /path/to/mup/dist/mup.js"
 ```
 
 
-## 二进制安装（可选）
+## 二进制分发说明
 
-`npm run build:sea` 会把 mup 打成 macOS 单文件可执行二进制（Node SEA，Single Executable Application），产物为 `dist/mup-<version>-darwin-<arch>`：
-
-- 获取：GitHub Actions `build-binary` 工作流（手动触发或打 `v*` tag）在 macOS runner 构建并以 artifact `mup-darwin-x64` 上传（见 `.github/workflows/build-binary.yml`）；不自动创建 Release，由维护者校验后手动发布。
-- 体积：约 80 MB（内嵌 Node 运行时）。
-- 平台：当前仅 darwin-x64（Intel mac）；arm64 需实测可用的 Apple Silicon runner（`macos-15-intel` 以外的 arm64 runner 尚未验证）。
-- 签名：ad-hoc 签名（`codesign --sign -`），未公证。首次运行可能被 Gatekeeper 拦截：右键 → 打开，或执行 `xattr -d com.apple.quarantine <binary>`。
-- 与 npm/node 方式的关系：二进制不需要 Node；两种方式功能完全一致，npm 方式（`node dist/mup.js`）仍可用，按需选择。
-
-```bash
-cd mup
-npm install && npm run build && npm run build:sea
-./dist/mup-*-darwin-x64 version
-```
+单文件二进制由 [`scripts/build-sea.mjs`](scripts/build-sea.mjs)（Node SEA）生成；CI 工作流 [`.github/workflows/build-binary.yml`](.github/workflows/build-binary.yml) 在 `macos-15-intel` 上构建并上传 artifact `mup-darwin-x64`（手动触发或打 `v*` tag，不自动创建 Release）。`install.sh --binary` 从 GitHub Release 下载与架构匹配的 asset；发布 Release 时同时提供 `.sha256` 校验文件，脚本会在存在时校验。平台：目前仅 darwin-x64 可用，Apple Silicon runner 尚未验证（arm64 本机可用 `--source` 自行构建）。
 
 ## 快速上手（本地 file:// 源，完全离线可复现）
 
