@@ -379,6 +379,8 @@ mup converter remove cask
 
 ### 2.16 mup contribute
 
+> **实现状态（0.6.0 对齐）**：本节为规划（描述保留为设计目标）。在 `mup contribute` 主命令落地前，该流程由独立生成器 CLI `mup-gen` 承担：GitHub release / 本地 app 生成 manifest 并自校验（[`docs/manifest-generator.md`](manifest-generator.md)），`--submit` 写入 mup-packages `manual/` 后走 PR 通道（[`docs/submit-channel.md`](submit-channel.md)）。注意 `mup-gen` 的 token 顺序与下文不同：`MUP_GITHUB_TOKEN` 环境变量 → `~/.mup/credentials.json` 的 `github.token` → 无则退出码 5（不读 Keychain）。
+
 把本地已转换并校验的 Manifest 提交到自己维护的官方源仓库（个人使用模式，无人工审核，见 D11）。
 
 ```

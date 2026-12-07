@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-**当前版本 0.5.0**（P0 于 v0.1.0 交付并验证），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。**v0.3 新增（P1 阶段一）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）、`hold`/`unhold`、`clean`、`autoremove`、`list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 [docs/decisions.md](docs/decisions.md) D17）。**v0.4 新增**：个人源（GitHub 托管索引 + 任意 artifact 服务器，含内网 HTTP CDN）、明文 http artifact 安装确认即放行（`-y`/`--json` 视为确认；持久信任可用 `security.allowInsecureHttp`，SHA-256 仍校验）、`list` 列宽自适应。**v0.5 已交付**：`purge`（remove 的数据清理超集，见命令表）与 `doctor`（环境与状态自检）；两者含白名单校验、realpath 复验、中断续清 journal 与 `--json` 输出。Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试全绿（37 文件 330 项，含 SEA 版本一致性断言，当前以 `npm test` 输出为准），端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/p1-test-report.md`](docs/p1-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
+**当前版本 0.6.0**（P0 于 v0.1.0 交付并验证），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。**v0.3 新增（P1 阶段一）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）、`hold`/`unhold`、`clean`、`autoremove`、`list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 [docs/decisions.md](docs/decisions.md) D17）。**v0.4 新增**：个人源（GitHub 托管索引 + 任意 artifact 服务器，含内网 HTTP CDN）、明文 http artifact 安装确认即放行（`-y`/`--json` 视为确认；持久信任可用 `security.allowInsecureHttp`，SHA-256 仍校验）、`list` 列宽自适应。**v0.5 已交付**：`purge`（remove 的数据清理超集，见命令表）与 `doctor`（环境与状态自检）；两者含白名单校验、realpath 复验、中断续清 journal 与 `--json` 输出。**v0.6 已交付**：manifest 生成器 `mup-gen`（GitHub release / 本地 app 两种输入，独立 CLI，见下方小节）与图形界面 `mup-gen.app`（SwiftUI 原生，见下方小节与 [docs/gui-generator.md](docs/gui-generator.md)）。Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试全绿（47 文件 422 项，含 SEA 版本一致性断言，当前以 `npm test` 输出为准），端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/p1-test-report.md`](docs/p1-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
 
 ## 安装
 
@@ -196,6 +196,42 @@ node bin/mup-cask-convert.mjs --input cask.json --output ./converted --index
 
 转换规则、变体选择与样本矩阵详见 [`docs/cask-conversion.md`](docs/cask-conversion.md)；GitHub Actions 定时同步工作流（只提交变化）位于数据仓库 [Melieahs/mup-packages](https://github.com/Melieahs/mup-packages) 的 `.github/workflows/sync-casks.yml`（clone 公开的 mup 仓库取转换器，逐日运行）。
 
+### 用 mup-gen 从 GitHub release / 本地 app 生成 manifest（0.6.0 未发布）
+
+`mup-gen` 是独立的 manifest 生成器 CLI（构建后 `node bin/mup-gen.mjs`；npm pack 后以全局 `mup-gen` 提供），两种输入形态：
+
+```bash
+# GitHub release 输入：owner/repo 的 latest release，自动筛选 dmg/zip 资产，
+# sha256 优先 release digest，下载解包读取 Info.plist（bundleId/版本/minOS）与 lipo 架构
+mup-gen rectangle
+mup-gen github owner/repo --tag v1.2.3 --asset '.*\.dmg' --arch x86_64 --out ./out
+
+# 本地 app 输入：读取 Info.plist + lipo，--url 必填（应用的下载地址），
+# --archive 用 ditto 打包并回填 sha256/size
+mup-gen app /Applications/Foo.app --url https://example.com/Foo.zip --archive Foo.zip
+```
+
+`--out <dir>` 为输出根目录（写 `<out>/manifests/<id>.json`），产物全部经 `checkManifest` V1–V11 自校验。pkg 资产不受支持，选择到 pkg 资产直接退出码 7（UNSUPPORTED）。退出码：0 成功；2 用法/参数；3 release 或资产未找到；4 校验失败（digest 不匹配/下载超限）；7 pkg 资产。
+
+`--submit <repo-root>` 把生成的 manifest 写入 mup-packages 工作树的 `manual/manifests/<id>.json`（幂等比较按 [`docs/manifest-generator.md`](docs/manifest-generator.md) §10.3.1 规范——剥离 `provenance.convertedAt`/`upstream.syncedAt` 后比较；实现差异由 t69 跟进），之后走该仓库的 PR 流程进入官方源（`manual/` 同 id 覆盖自动转换结果，合并与 CI 规则见 [`docs/submit-channel.md`](docs/submit-channel.md)）。`--submit` 只写本地文件并打印 git/PR 命令，不自动 commit，也不直推 main；`--dry-run` 只预览零写入。完整 flag 与示例见 [`docs/manifest-generator.md`](docs/manifest-generator.md)。cli-spec §2.16 的 `mup contribute` 仍是规划目标，在主命令落地前由独立 `mup-gen` 承担该流程。
+
+### GUI 生成器 mup-gen.app（0.6.0 未发布）
+
+除 CLI `mup-gen` 外还有 SwiftUI 原生 GUI 生成器（规格 [`docs/gui-generator.md`](docs/gui-generator.md)，测试报告 [`docs/gui-generator-test-report.md`](docs/gui-generator-test-report.md)）：
+
+```bash
+# 构建（默认 x86_64、release、ad-hoc 签名；--arch universal 可选）
+bash scripts/build-gui.sh
+# 运行
+open dist/mup-gen.app
+```
+
+界面三种输入：粘贴 GitHub 仓库/仓库 URL/release·tag URL/资产直链、拖拽或选择本地 `.app`；GUI 内执行 L1-L12 校验（完整 V1-V12 由 mup 客户端在安装期复验），字段映射与 CLI `mup-gen` 一致（相同输入逐字节相同的 manifest，忽略时间戳字段）。输出三出口：保存目录、复制 JSON、提交 PR——提交走 mup-packages `manual/` 通道（dry-run 预览 + GitHub REST 直接开 PR；等价提示无需提交，不等价默认停止、显式勾选覆盖），与 CLI `--submit` 语义一致。
+
+与 CLI 的关系：同一套 M1-M30 映射与 manual/ 提交通道的两种形态——CLI 面向脚本化与 CI，GUI 面向人工校对；GUI 无 Node 依赖、零第三方依赖。
+
+限制：ad-hoc 签名未公证（首次打开需右键「打开」绕过 Gatekeeper，Developer ID + notarization 为 P1）；当前产物默认 x86_64（`--arch universal` 可选）；最低 macOS 14.0；GUI 交互真机手测（VoiceOver/键盘）尚未执行。
+
 ## 命令
 
 | 命令 | 说明 | 示例 |
@@ -267,6 +303,8 @@ $MUP_ROOT/
 
 **v0.5 已实现**：`purge`（remove 超集：app 阶段语义与 remove 完全一致，data 阶段按 manifest 声明与 bundleId 派生的标准 `~/Library` 目录清理，默认移入废纸篓、路径白名单 + realpath 复验、中断续清 journal、`--dry-run`/`--keep-user-data`/`--json`）、`doctor`（8 类检查 `[PASS]/[WARN]/[FAIL]`，FAIL 退出码 1，只读）。
 
+**v0.6 已实现（未发布）**：manifest 生成器 `mup-gen`（独立 CLI：GitHub release 资产筛选与 digest 优先、下载解包读 Info.plist/lipo、本地 app 打包；产物过 `checkManifest` V1–V11 自校验；`--submit` 写 mup-packages `manual/` 走 PR 通道，见上方小节）。
+
 **不做**（详见 [`docs/p0-requirements.md`](docs/p0-requirements.md) §2 与 [`docs/cask-conversion.md`](docs/cask-conversion.md) §11）：
 
 - pkg 安装（converter 遇 pkg cask 记 skipped 不产出；客户端在索引阶段过滤该包，install 报 not found / 退出码 3）
@@ -283,11 +321,15 @@ $MUP_ROOT/
 4. [`docs/p0-requirements.md`](docs/p0-requirements.md) — P0 需求范围、数据契约与验收基线
 5. [`docs/p0-architecture.md`](docs/p0-architecture.md) — 技术方案：模块划分、类型、锁与原子写
 6. [`docs/cask-conversion.md`](docs/cask-conversion.md) — Cask JSON → mup Manifest 转换规格与官方源设计
-7. [`docs/official-source.md`](docs/official-source.md) — 官方源仓库布局与 build-source CLI 参考
-8. [`docs/cask-test-report.md`](docs/cask-test-report.md) — cask 链路端到端 QA 报告（转换→官方源→安装实测）
-9. [`docs/p0-test-report.md`](docs/p0-test-report.md) — 端到端验证报告（86 用例实测）
-10. [`docs/p0-release-notes.md`](docs/p0-release-notes.md) — P0 发布说明与演示记录
-11. [`schema/manifest.schema.json`](schema/manifest.schema.json) — Manifest JSON Schema（校验的唯一事实来源）
+7. [`docs/manifest-generator.md`](docs/manifest-generator.md) — mup-gen 生成器规格：github/app 输入、flag、--submit 通道
+8. [`docs/gui-generator.md`](docs/gui-generator.md) — GUI 生成器 mup-gen.app 规格（SwiftUI，实现对齐稿）
+9. [`docs/submit-channel.md`](docs/submit-channel.md) — mup-packages manual/ 提交通道与 CI 合并规则
+10. [`docs/official-source.md`](docs/official-source.md) — 官方源仓库布局与 build-source CLI 参考
+11. [`docs/cask-test-report.md`](docs/cask-test-report.md) — cask 链路端到端 QA 报告（转换→官方源→安装实测）
+12. [`docs/p0-test-report.md`](docs/p0-test-report.md) — 端到端验证报告（86 用例实测）
+13. [`docs/gui-generator-test-report.md`](docs/gui-generator-test-report.md) — GUI 生成器真机静态验收报告
+14. [`docs/p0-release-notes.md`](docs/p0-release-notes.md) — P0 发布说明与演示记录
+15. [`schema/manifest.schema.json`](schema/manifest.schema.json) — Manifest JSON Schema（校验的唯一事实来源）
 
 ## 技术栈与目录
 

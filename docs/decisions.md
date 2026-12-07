@@ -289,4 +289,39 @@
 3. `download.ts` 仍以 `allowHttp` 作为最终开关；`platform/install.ts` 的 `assertSupported` 语义不变；`security.allowInsecureHttp` 仍可持久放行。
 4. warning 文案区分来源：`confirmed at install time` / `confirmed at upgrade time` / `allowed by config security.allowInsecureHttp`。
 5. 新增 `tests/cli/insecure-http.test.ts` 6 项：-y 安装、交互 y、n、EOF、dry-run 提示、show。
+---
+
+## D20 manifest 生成器 mup-gen 与 manual/ 提交通道（2026-12-08）
+
+**背景**：官方源（D13）每日由 CI 从 Cask JSON API 重建 `source/`，手工放进仓库的 manifest 会被覆盖；同时用户需要为一个不在 Cask 里的应用生成 manifest（GitHub release 或本地 .app 两种来源）。两者都需要一条「生成 → 校验 → 人工提交 → CI 合并」的正式通道。
+
+**决定**（t49–t52、t65/t66/t69、t51）：
+1. `mup-gen` 是独立 bin（`bin/mup-gen.mjs`，npm pack 后为全局命令），不并入主 CLI：生成器只在发布端使用，主 CLI 保持 P0 语义（与 D9 converter 独立 CLI 同理由）。
+2. 两种输入：`mup-gen github <owner/repo | URL | 资产直链> [--tag --asset --format --arch]` 与 `mup-gen app <Foo.app> --url <https-url> [--archive]`。sha256 优先 release digest，缺失时下载计算；下载解包读 Info.plist（bundleId/版本/minOS）与 lipo 架构；产物经 `checkManifest` V1–V11 自校验后才可写盘。
+3. `--submit <repo-root>` 写入 mup-packages 工作树的 `manual/manifests/<id>.json`，**只写文件并打印 git/PR 命令，不自动 commit、不直推 main**；`--dry-run` 零写入。幂等比较按 `docs/manifest-generator.md` §10.3.1 规范（剥离 `provenance.convertedAt`/`upstream.syncedAt` 后深比较）；t50 实现的逐字节比较与该规范存在差异（F-G5），由 t69 修复。
+4. token 三级来源：`MUP_GITHUB_TOKEN` 环境变量 → `~/.mup/credentials.json` 的 `github.token` → 无则退出码 5 并明确提示；不打印、不落日志。GitHub REST（Git Data API）版本为库函数 `src/generator/submit.ts`（blob/tree/commit/refs/PR 单 commit 原子上传，alreadyPresent 字节级幂等，冲突拒绝，PR 422 复用既有 PR），CLI 接线留待后续任务。
+5. CI 合并由 mup 仓库参考实现 `scripts/merge-manual.mjs` 定义：逐个过 `checkManifest`（install 期语义，V1–V11 阻断 exit 2，V12 仅 warning），manual 同 id 覆盖自动转换产物并在 `conversion-report.json` 标 `source: manual`，manual 独有 id 直接进官方源；workflow 接线由维护者手工推送。
+
+**理由**：manual/ 覆盖语义让「上游暂时转换失败/需要修正」的包走人工通道而不必改 CI 产物；独立 bin 避免主 CLI 吸入 GitHub API 与下载/解包逻辑；只写文件不自动 commit 保证 PR 审查可拦截恶意 manifest。
+
+**影响**：`bin/mup-gen.mjs`、`src/generator/*`、`scripts/merge-manual.mjs`；文档 `docs/manifest-generator.md`（规格）与 `docs/submit-channel.md`（通道与合并规则）；README 新增「用 mup-gen 生成 manifest」小节；`mup contribute`（cli-spec §2.16）仍为规划，凭据顺序与 mup-gen 不同（含 Keychain）。
+
+---
+
+## D21 GUI 生成器 mup-gen.app（2026-12-08）
+
+**背景**：t49/t50 交付 CLI 生成器 `mup-gen` 后，captain 确认还需要一个人工校对友好的 GUI 形态（规格 t55 `docs/gui-generator.md`，实现 t56，修复 t67，复审 t68，静态验收 t58）。GUI 生成器面向「想看清楚每个字段再提交」的用户，与 CLI 共用同一套字段映射与 manual/ 提交通道。
+
+**决定**：
+1. GUI 是独立的 SwiftUI `.app`（`gui/` SPM 工程，executable `mup-gen`、核心库 `MupGenCore`），**不依赖 Node、不调用 mup/mup-gen CLI、零第三方依赖**（与 D6 一致）；`scripts/build-gui.sh` 构建到 `dist/mup-gen.app`（默认 x86_64、release、ad-hoc 签名）。
+2. 字段映射 M1-M30 在 Swift 侧重写，但以「相同输入逐字节相同的 manifest（忽略 `provenance.convertedAt`/`upstream.syncedAt`）」为一致性约束；GUI 内只执行 L1-L12 本地校验子集，**完整 V1-V12 由 mup 客户端在 `repo add`/安装期复验**——GUI 产物不豁免客户端校验。
+3. 资产评分口径与 CLI `mup-gen` **有意不同**（GUI 需展示不合格候选与交互重排；CLI 是确定性全序），差异已记录在 `gui-generator.md` §8.3（R3-2）；两端口径以「同一 release 选中资产一致」的跨实现夹具对齐。
+4. 提交一律走 GitHub REST 直接开 PR 到 mup-packages `manual/`（等价剥离时间戳 → E36 无需提交；不等价默认停止 → E31，显式勾选覆盖后走 `manual/<id>-<yyyyMMddHHmm>` 分支 + PUT 带 `sha`）；无绕过 PR 直推 main 的路径（与 D20.3 同理）。
+5. 签名：v0.1/v0.6 为 ad-hoc（未公证，首次打开需右键「打开」）；Developer ID + notarization 列为 P1，分发产物不进主仓库（§12.7）。
+
+**理由**：SwiftUI 原生满足「GUI 应用包管理器」的项目定位；无 Node 边界让 GUI 独立于主程序构建链；L/V 校验分层避免把 V 规则实现两份（漂移风险）——客户端复验是唯一强制校验点。
+
+**影响**：`gui/`、`scripts/build-gui.sh`、`dist/mup-gen.app`；文档 `docs/gui-generator.md`（v0.2 实现对齐稿）、`docs/gui-generator-test-report.md`、README「GUI 生成器」小节；与 CLI 生成器（D20）共享 manual/ 合并规则（`docs/submit-channel.md`）。
+
+
 

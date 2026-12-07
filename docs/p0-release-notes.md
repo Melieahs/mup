@@ -436,4 +436,54 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - `isAllowedHomePath` 对 `$HOME` 下任意隐藏二级路径放行，包括 `~/.Trash/<name>` 与 `$MUP_ROOT` 内的隐藏目录；一个恶意 manifest 因而可以声明删除 mup 自身状态（自伤，不跨用户）。当前判定为可接受风险，后续版本再收紧。
 - `--dry-run` 与 `--keep-user-data` 遇到待续清的 `purge-pending.json`、且该应用的 `installed.json` 记录已被上次中断的 purge 删除时，主流程仍会报 `package is not installed`（退出码 3）；这是信息性退出码，数据与 pending 均未改动，正常 `purge` 重跑即可完成续清（exit 0）。
 - 中断恢复完成、原安装记录已不存在时，`--json` 中该包的 `app` 为 `{path: "", action: "missing"}`（记录已删，无从得知原路径）。
+### 10.11 0.6.0（未发布）：manifest 生成器 mup-gen
+
+**新能力**
+
+- 独立生成器 CLI `mup-gen`（`bin/mup-gen.mjs`；npm pack 后为全局命令，`package.json` bin 已注册）：
+  - `mup-gen github <owner/repo | 仓库 URL | release/tag URL | 资产直链>`：latest 或 `--tag`，dmg/zip/tar 资产评分筛选（`--asset` 正则覆盖、`--arch`/`--format` 约束）；sha256 优先 release digest，缺失时下载计算；`--max-download-mb`（默认 500）超限退出码 4。
+  - `mup-gen app <Foo.app> --url <https-url>`：读 Info.plist（bundleId/CFBundleShortVersionString/minOS）+ `lipo` 架构；`--archive` 用 ditto 打包并回填 sha256/size。
+  - 共性：`--out <dir>` 写 `<out>/manifests/<id>.json`（`--id` 可覆盖），产物全部过 `checkManifest` V1–V11 自校验（V12 仅警告）后才写盘；`--dry-run`/`--json`/`--no-inspect` 等见 [`docs/manifest-generator.md`](manifest-generator.md)。
+- `--submit <repo-root>`：把生成的 manifest 写入 mup-packages 工作树 `manual/manifests/<id>.json`（幂等按 `docs/manifest-generator.md` §10.3.1 规范：剥离 `provenance.convertedAt`/`upstream.syncedAt` 后比较；实现差异由 t69 跟进），打印后续 git/PR 命令；**只写文件，不自动 commit、不直推 main**。`mup-packages manual/` 同 id 覆盖 CI 自动转换产物，CI 合并规则与 `scripts/merge-manual.mjs` 见 [`docs/submit-channel.md`](submit-channel.md)（D20）。
+- 库函数 `src/generator/submit.ts`（GitHub REST Git Data API）：blob/tree/commit/refs/PR 单 commit 原子上传；alreadyPresent 字节级幂等；同 id 不同内容冲突拒绝；PR 已存在（422）复用既有 PR；CLI 接线留待后续任务。
+
+**安全注意事项**
+
+- token 三级来源：`MUP_GITHUB_TOKEN` 环境变量 → `~/.mup/credentials.json` 的 `github.token`（0600）→ 无则退出码 5 明确提示；token 只用于 GitHub API 认证头，不打印、不落日志、不写入产物。
+- `--submit` 仅写本地 `manual/` 文件；进入官方源必须走 PR 审查（人工或 CI 合并门 `merge-manual.mjs` 退出 0 方可合并），不存在绕过 PR 直推 main 的路径。
+- 生成器下载 release 资产后以 digest/sha256 校验，`--max-download-mb` 防超大下载；pkg 资产直接退出码 7（UNSUPPORTED，N3 非目标）。
+
+**限制与已知问题（0.6.0）**
+
+- pkg 资产不受支持（选择到 pkg 资产退出码 7）；binary/manpage 等 artifact 类型同样不生成。
+- `--submit` 的 GitHub REST 真实提交为库函数形态，`mup-gen` CLI 参数尚未接线（`docs/manifest-generator.md` §10 记录了接线状态与库调用示例）。
+- F-G5（t69 跟进中）：t50 的 `--submit` 幂等比较为逐字节比较，未按 §10.3.1 剥离 `provenance.convertedAt`/`upstream.syncedAt`，重复 `--submit` 到已存在但时间戳不同的文件会报冲突。
+- `mup contribute`（cli-spec §2.16）仍为规划；凭据顺序与 mup-gen 不同（contribute 计划含 Keychain）。
+
+验证：`npm run build` exit 0；全量 `npx vitest run` exit 0（生成器专项 `tests/generator/`，`--submit` 通道 15 项 `tests/generator/submit.test.ts` 全绿）；`npx tsc -p tsconfig.json --noEmit` exit 0。
+
+### 10.12 0.6.0（未发布）：GUI 生成器 mup-gen.app
+
+**新能力**
+
+- SwiftUI 原生生成器 `mup-gen.app`（规格 [`docs/gui-generator.md`](gui-generator.md) v0.2；测试报告 [`docs/gui-generator-test-report.md`](gui-generator-test-report.md)）：
+  - 三种输入：GitHub 仓库/仓库 URL/release·tag URL/资产直链粘贴、本地 `.app` 拖拽或选择；GUI 内 L1-L12 校验，完整 V1-V12 仍由 mup 客户端在安装期复验。
+  - 字段映射 M1-M30 与 CLI `mup-gen` 一致（相同输入逐字节相同的 manifest，忽略时间戳字段）。
+  - 提交到 mup-packages `manual/`：dry-run 预览 + GitHub REST 直接开 PR；等价（剥离 `convertedAt`/`syncedAt`）提示无需提交，不等价默认停止、显式勾选覆盖后走 `manual/<id>-<yyyyMMddHHmm>` 分支。
+  - 保存到目录 / 复制 JSON / 提交 PR 三出口；无 Node、零第三方依赖。
+- 构建：`bash scripts/build-gui.sh`（`--arch x86_64|arm64|universal`，默认 x86_64，release，ad-hoc 签名）→ `dist/mup-gen.app`；版本唯一来源 `gui/Sources/MupGenCore/VERSION`；运行 `open dist/mup-gen.app`。
+- 质量：`swift test` 68/68 全绿（含 redirect 重定向续传、平台资产排除词边界、提交等价/覆盖通道回归）；复审 t68 verdict=pass。
+
+**安全注意事项**
+
+- token 仅存储于本机 Keychain（提交时使用，scope 至少 `public_repo`），不上传日志；`dry-run` 零写入。
+- GUI 提交一律走 PR 审查，与 `--submit` 相同的 manual/ 合并门（`merge-manual.mjs` V1-V11 阻断）适用。
+
+**限制与已知问题（0.6.0）**
+
+- 未签名/未公证（ad-hoc）：首次打开需右键「打开」绕过 Gatekeeper；Developer ID 签名与 notarization 为 P1。
+- 当前产物为 x86_64 单架构（universal 为 `--arch universal` 可选）；最低 macOS 14.0（LSMinimumSystemVersion）。
+- GUI 交互真机手测（VoiceOver/键盘 27 项）尚未执行，待用户授权（见 gui-generator-test-report.md）。
+
+验证：`swift build` 0 警告；`swift test` 68/68 exit 0；`bash scripts/build-gui.sh` exit 0 产出 `dist/mup-gen.app`（x86_64，1,465,120B，ad-hoc）；`plutil -lint` / `otool -L`（26 条全系统库，无 node）/ `codesign -dv` 静态验收通过。
 
