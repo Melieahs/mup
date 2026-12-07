@@ -87,25 +87,38 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** The bundle version on disk, falling back to the record with a note. */
-function diskVersionOf(id: string, record: InstalledRecord, stderrLines: string[]): string {
+interface DiskVersion {
+  version: string;
+  /** disk and record disagree: only shown when the package is actually about to be upgraded */
+  note?: string;
+  /** missing or unreadable: always shown, whatever the outcome */
+  warning?: string;
+}
+
+/** The bundle version on disk, falling back to the record. */
+function diskVersionOf(id: string, record: InstalledRecord): DiskVersion {
   if (!existsSync(record.path)) {
-    stderrLines.push(
-      'warning: ' + id + ' is recorded but missing at ' + record.path + '; using the recorded version ' + record.version,
-    );
-    return record.version;
+    return {
+      version: record.version,
+      warning:
+        'warning: ' + id + ' is recorded but missing at ' + record.path + '; using the recorded version ' + record.version,
+    };
   }
   const info = readBundleInfo(record.path);
   if (info.version === undefined) {
-    stderrLines.push('warning: could not read the bundle version of ' + id + '; using the recorded version ' + record.version);
-    return record.version;
+    return {
+      version: record.version,
+      warning: 'warning: could not read the bundle version of ' + id + '; using the recorded version ' + record.version,
+    };
   }
   if (info.version !== record.version) {
-    stderrLines.push(
-      'note: ' + id + ' on disk is ' + info.version + ', the record says ' + record.version + '; using the disk version',
-    );
+    return {
+      version: info.version,
+      note:
+        'note: ' + id + ' on disk is ' + info.version + ', the record says ' + record.version + '; using the disk version',
+    };
   }
-  return info.version;
+  return { version: info.version };
 }
 
 export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
@@ -146,9 +159,10 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
       skipped.push({ id, reason: 'held at ' + record.version + ' (run "mup unhold ' + id + '" to allow upgrades)' });
       continue;
     }
-    const diskVersion = diskVersionOf(id, record, stderrLines);
-    if (compareVersions(candidate.version, diskVersion) <= 0) {
-      skipped.push({ id, reason: 'already at ' + diskVersion });
+    const disk = diskVersionOf(id, record);
+    if (disk.warning !== undefined) stderrLines.push(disk.warning);
+    if (compareVersions(candidate.version, disk.version) <= 0) {
+      skipped.push({ id, reason: 'already at ' + disk.version });
       continue;
     }
 
@@ -193,6 +207,9 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
       skipped.push({ id, reason: 'updates are disabled for this package (update.strategy: disabled)' });
       continue;
     }
+    // A self/disabled package never gets compared against the disk version in
+    // the report, so its version-mismatch note would only add noise.
+    if (disk.note !== undefined) stderrLines.push(disk.note);
 
     let artifact: Artifact;
     let targetDir: string;
@@ -208,22 +225,33 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
     // from/to become the backup directory name (backups/<id>/<version>), and
     // the disk version comes from an Info.plist that can be forged: reject an
     // unsafe version before any backup, download or replace happens.
-    if (!isValidVersion(diskVersion) || !isValidVersion(manifest.version)) {
+    if (!isValidVersion(disk.version) || !isValidVersion(manifest.version)) {
       failed.push(
         fail(
           id,
           EXIT.RUNTIME,
-          'refusing to upgrade ' + id + ': unsafe version ' + JSON.stringify(diskVersion) + ' -> ' + JSON.stringify(manifest.version),
+          'refusing to upgrade ' + id + ': unsafe version ' + JSON.stringify(disk.version) + ' -> ' + JSON.stringify(manifest.version),
           'a version is used as a directory name; fix the bundle on disk or the manifest',
         ),
       );
       continue;
     }
-    plans.push({ id, from: diskVersion, to: manifest.version, record, manifest, artifact, targetDir, targetPath, source: candidate.source });
+    plans.push({ id, from: disk.version, to: manifest.version, record, manifest, artifact, targetDir, targetPath, source: candidate.source });
   }
 
   lines.push('Calculating upgrade... Done');
-  for (const item of skipped) stderrLines.push('note: ' + item.id + ': ' + item.reason);
+  for (const item of skipped) {
+    // "already at X" is the normal, expected outcome for most packages: one
+    // summary line is enough unless the user asked for details with -v.
+    if (!ctx.verbose && item.reason.startsWith('already at ')) continue;
+    stderrLines.push('note: ' + item.id + ': ' + item.reason);
+  }
+  const alreadyAt = skipped.filter((item) => item.reason.startsWith('already at '));
+  if (!ctx.verbose && alreadyAt.length > 0) {
+    stderrLines.push(
+      'note: ' + alreadyAt.length + ' package(s) already at the latest version (rerun with -v to list them)',
+    );
+  }
 
   const finish = (exitCode: number, upgraded: UpgradedPackage[], dryRun: boolean): CommandOutcome => {
     for (const item of failed) {

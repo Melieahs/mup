@@ -134,6 +134,35 @@ describe('upgrade', () => {
     expect(disabled.stderr).toContain('updates are disabled');
   });
 
+  it('does not explain a disk version mismatch for self-updating packages', () => {
+    const statePath = path.join(sb.root, 'state', 'installed.json');
+    const state = JSON.parse(readFileSync(statePath, 'utf8')) as {
+      packages: Record<string, { version: string }>;
+    };
+    state.packages['hello-cli']!.version = '0.9.0';
+    writeFileSync(statePath, JSON.stringify(state, null, 2) + '\n');
+
+    bump('2.0.0', { update: { strategy: 'self' } });
+    run(['update']);
+    const result = run(['upgrade', '-y']);
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain('updates itself');
+    // The mismatch is irrelevant: the package is skipped before any comparison.
+    expect(result.stderr).not.toContain('on disk is');
+  });
+
+  it('folds "already at X" into one summary line unless -v is given', () => {
+    const plain = run(['upgrade', '-y']);
+    expect(plain.status).toBe(0);
+    expect(plain.stderr).toContain('1 package(s) already at the latest version');
+    expect(plain.stderr).not.toContain('note: hello-cli: already at');
+
+    const verbose = run(['upgrade', '-y', '-v']);
+    expect(verbose.status).toBe(0);
+    expect(verbose.stderr).toContain('note: hello-cli: already at 1.0.0');
+    expect(verbose.stderr).not.toContain('package(s) already at the latest version');
+  });
+
   it('skips a package that is not in the index', () => {
     // Publish an empty index: the synced index no longer carries hello-cli.
     writeFileSync(

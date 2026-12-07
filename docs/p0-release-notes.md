@@ -407,5 +407,6 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - `show` 不再因 http artifact 拒绝（manifest 层 V5 只保留 URL 结构检查）。
 - warning 文案区分来源：`confirmed at install time` / `confirmed at upgrade time` / `allowed by config security.allowInsecureHttp`。
 - 新增 `tests/cli/insecure-http.test.ts` 6 项（-y 安装、交互 y、n、EOF、dry-run 提示、show），总数 31 文件 263 项。
+- `upgrade` 输出降噪：`update.strategy` 为 `self`/`disabled` 的包不再打印磁盘版本与记录不一致的 note；`already at X` 默认折叠为一行汇总（`N package(s) already at the latest version`），加 `-v` 才逐条列出。
 - 版本 0.4.1（`src/cli/env.ts` + `package.json`）。
 
