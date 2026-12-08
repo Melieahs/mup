@@ -318,6 +318,29 @@ async function fetchText(startUrl: string, opts: FetchTextOptions): Promise<Fetc
   throw new MupError(EXIT.VERIFY, 'too many redirects while fetching ' + startUrl);
 }
 
+export interface FetchTextFileOptions {
+  maxBytes: number;
+  timeoutMs?: number;
+  label?: string;
+}
+
+/**
+ * GET one arbitrary text file from an https source. Used for the version
+ * archive (archive/index.json and archive/manifests/<id>/<version>.json),
+ * which lives next to the source directory but is fetched the same way.
+ */
+export async function fetchTextFile(
+  url: string,
+  opts: FetchTextFileOptions,
+): Promise<{ status: number; text: string }> {
+  const result = await fetchText(url, {
+    maxBytes: opts.maxBytes,
+    ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+    ...(opts.label !== undefined ? { label: opts.label } : {}),
+  });
+  return { status: result.status, text: result.text };
+}
+
 /** Fetch and validate <baseUrl>/index.json (304 returns notModified). */
 export async function fetchRepoIndex(baseUrl: string, opts: FetchRepoIndexOptions = {}): Promise<RepoIndexFetchResult> {
   const base = normalizeRepoUrl(baseUrl);

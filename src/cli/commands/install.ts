@@ -16,12 +16,22 @@ import { expandTilde, homeDir, isUnder, rootPaths } from '../../core/paths.js';
 import { getInstalled, loadState, saveState, setInstalled } from '../../core/state.js';
 import { loadManifest } from '../../core/manifest.js';
 import { acquireLock } from '../../core/lock.js';
+import { parsePackageSpec } from '../../core/package-spec.js';
+import { compareVersions, sortByVersionDesc } from '../../core/version.js';
 import { installPackage } from '../../platform/install.js';
 import { registerApplication } from '../../platform/register.js';
 import { readGlobalIndex } from '../../repo/global-index.js';
 import { readSourceIndex, repoSourcePath } from '../../repo/source-index.js';
 import { isHttpsSource } from '../../repo/http-source.js';
 import { ensureRemoteManifest } from '../../repo/lazy-manifest.js';
+import {
+  archiveBaseFor,
+  archiveCacheFor,
+  archivedVersions,
+  ensureArchivedManifest,
+  loadArchiveIndex,
+} from '../../repo/archive.js';
+import type { ArchiveIndex } from '../../repo/archive.js';
 import { hostArch, hostOsVersion } from '../env.js';
 import { confirmAction } from '../confirm.js';
 import { createProgressReporter } from '../progress.js';
@@ -196,6 +206,119 @@ export function targetPaths(artifact: Artifact, id: string, home: string): { tar
   return { targetDir, targetPath };
 }
 
+export type ManifestPathResolution =
+  | { ok: true; manifestPath: string; archived: boolean }
+  | { ok: false; failure: FailedPackage };
+
+export function versionNotAvailable(
+  id: string,
+  requested: string,
+  sourceName: string,
+  available: string[],
+): FailedPackage {
+  const list = available.length > 0 ? available.join(', ') : 'no versions';
+  const suggested = available[0];
+  return fail(
+    id,
+    EXIT.NOT_FOUND,
+    'package "' + id + '" version ' + requested + ' is not available; source "' + sourceName + '" has ' + list,
+    'install without @version for the current version' +
+      (suggested !== undefined ? ', or run "mup upgrade ' + id + '@' + suggested + '" to pin an available version' : ''),
+  );
+}
+
+function versionsToOffer(current: string, archived: string[]): string[] {
+  return sortByVersionDesc([...new Set([current, ...archived])], (version) => version).slice(0, 10);
+}
+
+/**
+ * Resolve the manifest for one candidate at the requested version.
+ *
+ * No requested version (or the current one) uses the synced/remote manifest
+ * exactly as before. An older version comes from the source's sibling
+ * archive, cached under repos/<name>/; a source without "/source" only has
+ * the current version and the caller warns about it.
+ */
+export async function resolveManifestPath(
+  ctx: CommandContext,
+  candidate: Candidate,
+  requestedVersion: string | undefined,
+  stderrLines: string[],
+  opts: { timeoutMs?: number } = {},
+): Promise<ManifestPathResolution> {
+  const root = ctx.root;
+  const id = candidate.id;
+  const currentPath = path.join(root, candidate.manifestPath);
+  if (requestedVersion === undefined || compareVersions(requestedVersion, candidate.version) === 0) {
+    if (existsSync(currentPath)) return { ok: true, manifestPath: currentPath, archived: false };
+    const configured = loadConfig(root).config.repos.find((repo) => repo.name === candidate.source);
+    if (configured !== undefined && isHttpsSource(configured.path)) {
+      try {
+        const manifestPath = await ensureRemoteManifest(configured.path, id, currentPath);
+        return { ok: true, manifestPath, archived: false };
+      } catch (err) {
+        return {
+          ok: false,
+          failure: fail(id, isMupError(err) ? err.code : EXIT.VERIFY, err instanceof Error ? err.message : String(err)),
+        };
+      }
+    }
+    return {
+      ok: false,
+      failure: fail(id, EXIT.NOT_FOUND, 'manifest for "' + id + '" is missing: ' + currentPath),
+    };
+  }
+
+  const configured = loadConfig(root).config.repos.find((repo) => repo.name === candidate.source);
+  const cache = archiveCacheFor(root, candidate.source);
+  let archive: ArchiveIndex | null = null;
+  if (configured !== undefined) {
+    try {
+      archive = await loadArchiveIndex(configured.path, cache.indexFile, opts);
+    } catch (err) {
+      return {
+        ok: false,
+        failure: fail(id, isMupError(err) ? err.code : EXIT.VERIFY, err instanceof Error ? err.message : String(err)),
+      };
+    }
+  }
+  const archived = archivedVersions(archive, id);
+  const match = archived.find((version) => compareVersions(version, requestedVersion) === 0);
+  if (match === undefined) {
+    if (configured === undefined || archiveBaseFor(configured.path) === null) {
+      stderrLines.push(
+        'warning: source "' +
+          candidate.source +
+          '" has no version archive; only the current version ' +
+          candidate.version +
+          ' can be installed',
+      );
+    }
+    return {
+      ok: false,
+      failure: versionNotAvailable(id, requestedVersion, candidate.source, versionsToOffer(candidate.version, archived)),
+    };
+  }
+  if (configured === undefined) {
+    return { ok: false, failure: versionNotAvailable(id, requestedVersion, candidate.source, versionsToOffer(candidate.version, archived)) };
+  }
+  try {
+    const manifestPath = await ensureArchivedManifest(
+      configured.path,
+      id,
+      match,
+      cache.manifestFile(id, match),
+      opts,
+    );
+    return { ok: true, manifestPath, archived: true };
+  } catch (err) {
+    return {
+      ok: false,
+      failure: fail(id, isMupError(err) ? err.code : EXIT.VERIFY, err instanceof Error ? err.message : String(err)),
+    };
+  }
+}
+
 export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
   if (hasOption(ctx.args, 'force')) {
     throw new MupError(EXIT.UNSUPPORTED, 'install --force is not supported in P0', {
@@ -203,20 +326,13 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
     });
   }
   const repoFilter = optionValue(ctx.args, 'repo');
-  const ids = ctx.args.positionals;
-  for (const id of ids) {
-    if (id.includes('@')) {
-      throw new MupError(EXIT.UNSUPPORTED, 'package@version syntax is not supported in P0: ' + id, {
-        hint: 'install the package by name, or change the repository to publish another version',
-      });
-    }
-  }
+  const specs = ctx.args.positionals.map((raw) => parsePackageSpec(raw));
 
   const root = ctx.root;
   const config = loadConfig(root).config;
   const configAllowHttp = allowInsecureHttp(config);
   const candidates = loadCandidates(ctx, repoFilter);
-  const state = loadState(root);
+  let state = loadState(root);
   const arch = hostArch();
   const osVersion = hostOsVersion();
   const home = homeDir();
@@ -226,9 +342,18 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
   const failed: FailedPackage[] = [];
   const lines: string[] = [];
   const stderrLines: string[] = [];
-  const plans: Array<{ id: string; version: string; targetDir: string; targetPath: string; manifest: Manifest; artifact: Artifact }> = [];
+  const plans: Array<{
+    id: string;
+    version: string;
+    targetDir: string;
+    targetPath: string;
+    manifest: Manifest;
+    artifact: Artifact;
+    requestedVersion?: string;
+  }> = [];
 
-  for (const id of ids) {
+  for (const spec of specs) {
+    const id = spec.id;
     const candidate = candidates.get(id);
     if (candidate === undefined) {
       failed.push(
@@ -242,7 +367,16 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
       continue;
     }
     const record = getInstalled(state, id);
-    if (record !== undefined && record.version === candidate.version) {
+    if (record !== undefined && spec.version !== undefined && compareVersions(record.version, spec.version) === 0) {
+      // Already at the requested version: record the pin without reinstalling.
+      const pinned = { ...record, hold: true, requestedVersion: spec.version };
+      state = setInstalled(state, id, pinned);
+      saveState(state, root);
+      alreadyInstalled.push(id);
+      lines.push(id + ' ' + record.version + ' 已安装，已 pin 到 ' + spec.version + '（mup unhold ' + id + ' 取消）');
+      continue;
+    }
+    if (record !== undefined && spec.version === undefined && record.version === candidate.version) {
       alreadyInstalled.push(id);
       lines.push(id + ' ' + record.version + ' 已安装，使用 --force 重装（P0 不提供 --force）');
       continue;
@@ -258,18 +392,12 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
       continue;
     }
 
-    let manifestPath = path.join(root, candidate.manifestPath);
-    if (!existsSync(manifestPath)) {
-      const configured = loadConfig(root).config.repos.find((repo) => repo.name === candidate.source);
-      if (configured !== undefined && isHttpsSource(configured.path)) {
-        try {
-          manifestPath = await ensureRemoteManifest(configured.path, id, manifestPath);
-        } catch (err) {
-          failed.push(fail(id, isMupError(err) ? err.code : EXIT.VERIFY, err instanceof Error ? err.message : String(err)));
-          continue;
-        }
-      }
+    const resolution = await resolveManifestPath(ctx, candidate, spec.version, stderrLines);
+    if (!resolution.ok) {
+      failed.push(resolution.failure);
+      continue;
     }
+    const manifestPath = resolution.manifestPath;
     let manifest: Manifest;
     try {
       manifest = loadManifest(manifestPath, {
@@ -290,6 +418,17 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
       }
       continue;
     }
+    if (spec.version !== undefined && compareVersions(manifest.version, spec.version) !== 0) {
+      const kind = resolution.archived ? 'archive manifest' : 'manifest';
+      failed.push(
+        fail(
+          id,
+          EXIT.RUNTIME,
+          'invalid ' + kind + ' for ' + id + ': requested version ' + spec.version + ' but the manifest has ' + manifest.version,
+        ),
+      );
+      continue;
+    }
 
     let artifact: Artifact;
     let targetDir: string;
@@ -302,7 +441,15 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
       else failed.push(fail(id, EXIT.RUNTIME, (err as Error).message));
       continue;
     }
-    plans.push({ id, version: manifest.version, targetDir, targetPath, manifest, artifact });
+    plans.push({
+      id,
+      version: manifest.version,
+      targetDir,
+      targetPath,
+      manifest,
+      artifact,
+      ...(spec.version !== undefined ? { requestedVersion: spec.version } : {}),
+    });
   }
 
   if (plans.length === 0) {
@@ -395,6 +542,9 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
           home,
           root,
           force: false,
+          ...(plan.requestedVersion !== undefined
+            ? { hold: true, requestedVersion: plan.requestedVersion }
+            : {}),
           allowInsecureHttp: allowHttpNow,
           onProgress: (event) => progress.event(event),
         });

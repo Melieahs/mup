@@ -257,6 +257,9 @@ async function syncHttpsRepo(root: string, repo: RepoConfig, opts: SyncOptions):
   // fast for sources with thousands of manifests. Cached manifests from a
   // previous version are dropped to avoid serving stale content.
   pruneManifests(manifestsDir, new Set());
+  // The archive index is fetched lazily on the first @version install; drop the
+  // cached copy so a synced source never resolves against a stale version list.
+  rmSync(path.join(repoDir, 'archive-index.json'), { force: true });
   const successful: RepoIndexEntry[] = [...index.packages];
   const skipped: string[] = [];
   atomicWriteJson(path.join(repoDir, 'index.json'), { schemaVersion: 1, packages: successful });

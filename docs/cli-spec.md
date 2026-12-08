@@ -88,10 +88,11 @@ mup upgrade [pkg...] [--repo <name>] [--no-backup] [--allow-signature-change] [-
 ```
 
 - pkg 省略时升级全部可升级应用（尊重 hold 状态与 `update.strategy`）；端到端报告实测的是单包路径。
+- `pkg@version`：按 install 相同的规则匹配当前版本或归档版本（归档位于源的 `/archive`，见 §2.3）；匹配则升级（或降级）到该版本并 pin（`hold: true` + `requestedVersion`），不匹配 exit 3 并列出可用版本。带 `@version` 时忽略该包的 held / pinned 跳过；升级完成后输出 `note: <id> is pinned at <to> (run "mup unhold <id>" to allow automatic upgrades)`。
 - 每个包升级前把旧 bundle 备份到 `$MUP_ROOT/backups/<id>/<version>/`；`--no-backup` 跳过长期备份（升级失败时旧 bundle 仍会保留，不丢旧版本，实测 K-04'）。
 - 失败自动回滚：恢复旧版本 bundle 与安装记录（实测坏 SHA-256 → exit 4 + `warning: restored the previous version of <id>`）。
 - 升级成功保留旧版本备份；`mup autoremove` 负责清理不再对应已装版本的备份。
-- 跳过策略（note 提示，exit 0）：held（`note: <id>: held at <ver> (run "mup unhold <id>" to allow upgrades)`）、`update.strategy: self`（应用自身更新）、`update.strategy: disabled`、索引中不存在（`note: <id>: not in the package index`）。
+- 跳过策略（note 提示，exit 0）：held（`note: <id>: held at <ver> (run "mup unhold <id>" to allow upgrades)`）、pinned（`@version` 安装的包：`note: <id>: pinned at <ver> (...)`）、`update.strategy: self`（应用自身更新）、`update.strategy: disabled`、索引中不存在（`note: <id>: not in the package index`）。
 - 版本判断以磁盘上 Bundle 的实际版本为准；磁盘版本与记录不一致时以磁盘版本为准并给出 note；磁盘版本含 `/` 等不安全字符时拒绝升级（`error: refusing to upgrade <id>: unsafe version ...`，exit 1）。
 - 签名身份（TeamID）变化时阻断该包，`--allow-signature-change` 显式覆盖；该路径未做端到端实测（缺真实签名样本，见 p1-test-report AC6），行为按实现与单测。
 
@@ -115,8 +116,13 @@ Upgrading hello-cli (1.0.0 -> 2.0.0)...
 mup install <package>[@version]... [--force] [--no-quarantine] [--repo <name>] [--dry-run] [--yes]
 ```
 
-- 已安装且版本相同：提示“已安装，使用 --force 重装”，成功退出码 0。
-- `@version` 指定历史版本（P1；P0 只支持最新）。
+- 已安装且版本相同：提示“已安装，使用 --force 重装”，成功退出码 0；写成 `<package>@<version>` 且版本与已装版本一致时还会写入 pin（见下）。
+- `<package>@<version>` 指定版本：先与源索引中的当前版本比较（`compareVersions` 相等即匹配），匹配则直接安装该版本；不匹配时查源的归档。
+- 归档（archive）：源路径 / URL 以 `/source` 结尾时，归档基址为把末尾 `/source` 换成 `/archive`；`archive/index.json` 列出每个包可用的历史版本，manifest 位于 `archive/manifests/<id>/<version>.json`。归档索引与 manifest 缓存到 `$MUP_ROOT/repos/<name>/archive-index.json` 与 `.../archive/manifests/<id>/<version>.json`，二次安装不再重复下载。
+- 指定版本安装成功即记为 pin：`installed.json` 写入 `hold: true` 与 `requestedVersion`。不带 `@version` 的 `upgrade` 跳过 pinned 包（`note: <id>: pinned at <ver> (run "mup unhold <id>" to allow upgrades)`）；`mup unhold <id>` 解除。`@latest` 等价于不写版本，不 pin。
+- 版本不可用：exit 3，消息形如 `package "<id>" version <v> is not available; source "<name>" has <可用版本...>`，列出当前版本与归档版本（最多 10 个），提示去掉 `@version` 或用 `mup upgrade <id>@<version>`。
+- 源不支持归档（路径 / URL 不以 `/source` 结尾）且请求的不是当前版本：给出 `warning: ... has no version archive; only the current version <v> can be installed`，并按版本不可用 exit 3。
+- 非法 `@version` 语法（空版本、多个 `@`、以 `@` 开头、版本不是合法版本）：exit 2。
 - `--force`：重装或显式降级。
 - 缺省安装到 `~/Applications`，可用 `config.json` 的 `install.dir` 覆盖。
 - artifact 接受 https:// 与 file://；个人源使用明文 http（如内网 CDN）时，`install`/`upgrade` 会在确认提示中列出明文下载地址，回答 `y` 即放行（`-y`/`--json` 视为确认），回答 `n` 或 stdin 关闭则以退出码 5 取消；需要完全非交互时可在 `config.json` 设置 `security.allowInsecureHttp: true`。无论哪种方式 sha256 校验不变。

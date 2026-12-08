@@ -10,7 +10,6 @@
  */
 
 import { existsSync } from 'node:fs';
-import path from 'node:path';
 import type { Artifact, InstalledRecord, Manifest, SignatureInfo } from '../../types.js';
 import { EXIT, MupError, isMupError } from '../../core/errors.js';
 import { allowInsecureHttp, loadConfig } from '../../core/config.js';
@@ -23,14 +22,14 @@ import {
   setInstalled,
 } from '../../core/state.js';
 import { compareVersions, isValidVersion } from '../../core/version.js';
+import { parsePackageSpec, type PackageSpec } from '../../core/package-spec.js';
 import { loadManifest } from '../../core/manifest.js';
 import { acquireLock } from '../../core/lock.js';
 import { installPackage } from '../../platform/install.js';
 import { checkSignature, readBundleInfo, signatureIdentityChanged } from '../../platform/bundle.js';
 import { backupApp, pruneBackups, restoreBackup, type BackupEntry } from '../../platform/backup.js';
 import { registerApplication } from '../../platform/register.js';
-import { ensureRemoteManifest } from '../../repo/lazy-manifest.js';
-import { isHttpsSource } from '../../repo/http-source.js';
+
 import { hostArch, hostOsVersion } from '../env.js';
 import { confirmAction } from '../confirm.js';
 import { createProgressReporter } from '../progress.js';
@@ -47,6 +46,7 @@ function isPlainHttpUrl(url: string): boolean {
 import {
   fail,
   loadCandidates,
+  resolveManifestPath,
   selectArtifact,
   sourceRootFor,
   targetPaths,
@@ -70,6 +70,8 @@ interface UpgradePlan {
   targetDir: string;
   targetPath: string;
   source: string;
+  /** Set when the user asked for one version (upgrade <id>@<version>). */
+  requestedVersion?: string;
 }
 
 interface SkippedPackage {
@@ -129,12 +131,13 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
   const noBackup = hasOption(ctx.args, 'no-backup');
   const allowSignatureChange = hasOption(ctx.args, 'allow-signature-change');
   const candidates = loadCandidates(ctx, repoFilter);
-  const state = loadState(root);
+  let state = loadState(root);
   const home = homeDir();
   const arch = hostArch();
   const osVersion = hostOsVersion();
-  const requested = ctx.args.positionals;
-  const ids = requested.length > 0 ? requested : installedIds(state);
+  const requested = ctx.args.positionals.map((raw) => parsePackageSpec(raw));
+  const specs: PackageSpec[] =
+    requested.length > 0 ? requested : installedIds(state).map((id) => ({ id }));
 
   const plans: UpgradePlan[] = [];
   const skipped: SkippedPackage[] = [];
@@ -142,7 +145,8 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
   const lines: string[] = [];
   const stderrLines: string[] = [];
 
-  for (const id of ids) {
+  for (const spec of specs) {
+    const id = spec.id;
     const record = getInstalled(state, id);
     if (record === undefined) {
       failed.push(
@@ -152,32 +156,43 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
     }
     const candidate = candidates.get(id);
     if (candidate === undefined) {
+      if (spec.version !== undefined) {
+        failed.push(
+          fail(
+            id,
+            EXIT.NOT_FOUND,
+            'package "' + id + '" is not in the package index',
+            'run "mup update" and then "mup search ' + id + '"',
+          ),
+        );
+        continue;
+      }
       skipped.push({ id, reason: 'not in the package index' });
       continue;
     }
-    if (record.hold === true) {
-      skipped.push({ id, reason: 'held at ' + record.version + ' (run "mup unhold ' + id + '" to allow upgrades)' });
+    if (record.hold === true && spec.version === undefined) {
+      // A pin skips automatic upgrades but names the pinned version; a plain
+      // hold keeps the original wording.
+      const reason =
+        record.requestedVersion !== undefined
+          ? 'pinned at ' + record.requestedVersion + ' (run "mup unhold ' + id + '" to allow upgrades)'
+          : 'held at ' + record.version + ' (run "mup unhold ' + id + '" to allow upgrades)';
+      skipped.push({ id, reason });
       continue;
     }
     const disk = diskVersionOf(id, record);
     if (disk.warning !== undefined) stderrLines.push(disk.warning);
-    if (compareVersions(candidate.version, disk.version) <= 0) {
+    if (spec.version === undefined && compareVersions(candidate.version, disk.version) <= 0) {
       skipped.push({ id, reason: 'already at ' + disk.version });
       continue;
     }
 
-    let manifestPath = path.join(root, candidate.manifestPath);
-    if (!existsSync(manifestPath)) {
-      const configured = loadConfig(root).config.repos.find((repo) => repo.name === candidate.source);
-      if (configured !== undefined && isHttpsSource(configured.path)) {
-        try {
-          manifestPath = await ensureRemoteManifest(configured.path, id, manifestPath);
-        } catch (err) {
-          failed.push(fail(id, isMupError(err) ? err.code : EXIT.VERIFY, messageOf(err)));
-          continue;
-        }
-      }
+    const resolution = await resolveManifestPath(ctx, candidate, spec.version, stderrLines);
+    if (!resolution.ok) {
+      failed.push(resolution.failure);
+      continue;
     }
+    const manifestPath = resolution.manifestPath;
     let manifest: Manifest;
     try {
       manifest = loadManifest(manifestPath, {
@@ -198,6 +213,17 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
       }
       continue;
     }
+    if (spec.version !== undefined && compareVersions(manifest.version, spec.version) !== 0) {
+      const kind = resolution.archived ? 'archive manifest' : 'manifest';
+      failed.push(
+        fail(
+          id,
+          EXIT.RUNTIME,
+          'invalid ' + kind + ' for ' + id + ': requested version ' + spec.version + ' but the manifest has ' + manifest.version,
+        ),
+      );
+      continue;
+    }
     const strategy = manifest.update?.strategy;
     if (strategy === 'self') {
       skipped.push({ id, reason: 'the application updates itself (update.strategy: self)' });
@@ -210,6 +236,18 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
     // A self/disabled package never gets compared against the disk version in
     // the report, so its version-mismatch note would only add noise.
     if (disk.note !== undefined) stderrLines.push(disk.note);
+    if (spec.version !== undefined && compareVersions(manifest.version, disk.version) === 0) {
+      // Already running the requested version: just remember the pin.
+      if (ctx.dryRun) {
+        skipped.push({ id, reason: 'would pin at ' + manifest.version });
+      } else {
+        const pinned: InstalledRecord = { ...record, hold: true, requestedVersion: manifest.version };
+        state = setInstalled(state, id, pinned);
+        saveState(state, root);
+        skipped.push({ id, reason: 'pinned at ' + manifest.version });
+      }
+      continue;
+    }
 
     let artifact: Artifact;
     let targetDir: string;
@@ -236,7 +274,18 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
       );
       continue;
     }
-    plans.push({ id, from: disk.version, to: manifest.version, record, manifest, artifact, targetDir, targetPath, source: candidate.source });
+    plans.push({
+      id,
+      from: disk.version,
+      to: manifest.version,
+      record,
+      manifest,
+      artifact,
+      targetDir,
+      targetPath,
+      source: candidate.source,
+      ...(spec.version !== undefined ? { requestedVersion: spec.version } : {}),
+    });
   }
 
   lines.push('Calculating upgrade... Done');
@@ -355,6 +404,9 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
           home,
           root,
           force: true,
+          ...(plan.requestedVersion !== undefined
+            ? { hold: true, requestedVersion: plan.requestedVersion }
+            : {}),
           allowInsecureHttp: allowHttpNow,
           onProgress: (event) => progress.event(event),
         });
@@ -387,6 +439,11 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
           continue;
         }
         upgraded.push({ id: plan.id, from: plan.from, to: plan.to });
+        if (plan.requestedVersion !== undefined) {
+          stderrLines.push(
+            'note: ' + plan.id + ' is pinned at ' + plan.to + ' (run "mup unhold ' + plan.id + '" to allow automatic upgrades)',
+          );
+        }
         const registration = registerApplication(outcome.path);
         if (registration.menuBarOnly) {
           stderrLines.push(

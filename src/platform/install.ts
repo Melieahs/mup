@@ -58,6 +58,10 @@ export interface InstallRequest {
   dryRun?: boolean;
   /** overwrite an existing target and suppress the unsigned warning */
   force?: boolean;
+  /** Record the install as a pin (hold) in installed.json. */
+  hold?: boolean;
+  /** Version the pin was requested with, recorded next to hold. */
+  requestedVersion?: string;
   /** Allow a plain http artifact (config security.allowInsecureHttp). */
   allowInsecureHttp?: boolean;
   /** Progress sink: bytes while downloading, stage changes while installing. */
@@ -287,6 +291,8 @@ export async function installPackage(req: InstallRequest): Promise<InstallOutcom
       sha256: actualSha,
       artifactIndex: req.artifactIndex,
       signature,
+      ...(req.hold === true ? { hold: true } : {}),
+      ...(req.requestedVersion !== undefined ? { requestedVersion: req.requestedVersion } : {}),
     };
     saveState(setInstalled(loadState(root), req.id, record), root);
     if (displaced !== null) {

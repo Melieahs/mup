@@ -137,6 +137,10 @@ export interface InstalledRecord {
   sha256?: string;
   artifactIndex: number;
   signature?: SignatureInfo;
+  /** Pin the package at this version (explicit @version install/upgrade). */
+  hold?: boolean;
+  /** The version the user explicitly pinned to, when hold came from @version. */
+  requestedVersion?: string;
   /** Forward compatibility: unknown fields are read and written back untouched. */
   [key: string]: unknown;
 }

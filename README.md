@@ -239,14 +239,14 @@ open dist/mup-gen.app
 | `version` | 打印 mup / Node / 数据目录版本 | `mup version` |
 | `help [cmd]` | 帮助 | `mup help install` |
 | `update [repo...]` | 同步已注册源的索引（读本地 index.json 合并） | `mup update` |
-| `install <pkg>...` | 安装（提示默认回车即装 `[Y/n]`、SHA-256 校验，zip/dmg；完成后注册 Launch Services） | `mup install hello-zip` |
+| `install <pkg>[@version]...` | 安装（提示默认回车即装 `[Y/n]`、SHA-256 校验，zip/dmg；完成后注册 Launch Services）；`pkg@version` 匹配源当前版本或 `/archive` 归档版本并 pin（`@latest` 同不写版本） | `mup install hello-zip@1.2.3` |
 | `remove <pkg>...` | 卸载（只删 .app 本体与记录） | `mup remove -y hello-zip` |
 | `purge <pkg>...` | remove 的数据清理超集：先按 remove 删 .app 本体，再按 manifest 清理声明数据（`purge.paths`/`uninstall.paths` + bundleId 派生的标准 `~/Library` 目录）；默认移入废纸篓，声明路径白名单校验，`--dry-run` 预演，`--keep-user-data` 只删本体 | `mup purge -y hello-zip` |
-| `upgrade [pkg]...` | 升级已安装包（先备份到 `backups/<id>/<version>`，失败自动回滚；held / self 更新 / disabled 跳过并说明；TeamID 变化阻断） | `mup upgrade hello-zip --dry-run` |
+| `upgrade [pkg[@version]]...` | 升级已安装包（先备份到 `backups/<id>/<version>`，失败自动回滚；held / pinned / self 更新 / disabled 跳过并说明；TeamID 变化阻断）；`pkg@version` 升级到该版本并 pin，不可用 exit 3 | `mup upgrade hello-zip@2.0.0 --dry-run` |
 | `hold <pkg>...` / `unhold <pkg>...` | 暂停 / 恢复该包的 mup 升级（幂等；状态记入 installed.json） | `mup hold hello-zip` |
 | `clean [--dry-run]` | 清空下载缓存 `cache/`（不动索引与安装记录） | `mup clean` |
 | `autoremove [--dry-run]` | 清理过期备份（不再对应已装版本）与孤儿缓存 | `mup autoremove` |
-| `list [--upgradable]` | 列出已安装包（状态列 installed/upgradable/held/missing + orphaned 检测）；`--upgradable` 只列有新版本的包 | `mup list --upgradable` |
+| `list [--upgradable]` | 列出已安装包（状态列 installed/upgradable/held/pinned/missing + orphaned 检测）；`--upgradable` 只列有新版本的包 | `mup list --upgradable` |
 | `show <pkg>` | 包详情（多源聚合） | `mup show hello-zip` |
 | `search [kw...]` | 关键词搜索（id/name/description） | `mup search hello` |
 | `repo add <name> <path>` | 注册本地 / file:// 源（自动同步索引） | `mup repo add demo ./demo-repo` |

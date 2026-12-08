@@ -15,7 +15,7 @@ import { topLevelApps } from '../../platform/fsx.js';
 import { readGlobalIndex } from '../../repo/global-index.js';
 import type { CommandContext, CommandOutcome } from '../types.js';
 
-type RowStatus = 'installed' | 'missing' | 'orphaned' | 'held';
+type RowStatus = 'installed' | 'missing' | 'orphaned' | 'held' | 'pinned';
 
 interface ListRow {
   id: string;
@@ -28,7 +28,7 @@ interface UpgradableRow {
   id: string;
   installed: string;
   available: string;
-  status: 'upgradable' | 'held';
+  status: 'upgradable' | 'held' | 'pinned';
   source: string;
 }
 
@@ -72,7 +72,12 @@ function runListUpgradable(ctx: CommandContext): CommandOutcome {
       id,
       installed,
       available: entry.version,
-      status: record.hold === true ? 'held' : 'upgradable',
+      status:
+        record.hold === true
+          ? record.requestedVersion !== undefined
+            ? 'pinned'
+            : 'held'
+          : 'upgradable',
       source: entry.source,
     });
   }
@@ -95,6 +100,8 @@ function runListUpgradable(ctx: CommandContext): CommandOutcome {
     for (const row of rows) {
       if (row.status === 'held') {
         stderrLines.push('note: ' + row.id + ' is held at ' + row.installed + ' (run "mup unhold ' + row.id + '")');
+      } else if (row.status === 'pinned') {
+        stderrLines.push('note: ' + row.id + ' is pinned at ' + row.installed + ' (run "mup unhold ' + row.id + '")');
       }
     }
   }
@@ -118,7 +125,13 @@ export function runList(ctx: CommandContext): CommandOutcome {
     rows.push({
       id,
       version: record.version,
-      status: !present ? 'missing' : record.hold === true ? 'held' : 'installed',
+      status: !present
+        ? 'missing'
+        : record.hold === true
+          ? record.requestedVersion !== undefined
+            ? 'pinned'
+            : 'held'
+          : 'installed',
       source: record.source,
     });
   }
@@ -153,6 +166,8 @@ export function runList(ctx: CommandContext): CommandOutcome {
         stderrLines.push('warning: ' + row.id + ' is recorded but missing at its install path');
       } else if (row.status === 'held') {
         stderrLines.push('note: ' + row.id + ' is held at ' + row.version + ' (run "mup unhold ' + row.id + '")');
+      } else if (row.status === 'pinned') {
+        stderrLines.push('note: ' + row.id + ' is pinned at ' + row.version + ' (run "mup unhold ' + row.id + '")');
       }
     }
   }

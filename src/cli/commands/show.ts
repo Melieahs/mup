@@ -155,7 +155,12 @@ export async function runShow(ctx: CommandContext): Promise<CommandOutcome> {
   }
   sources.sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name));
 
-  const version = manifest?.version ?? entry?.version ?? record?.version ?? '-';
+  // A pinned install shows the version that is actually installed, not the
+  // newer one the index currently offers.
+  const version =
+    record?.requestedVersion !== undefined
+      ? record.version
+      : (manifest?.version ?? entry?.version ?? record?.version ?? '-');
   const name = manifest?.name ?? entry?.name ?? id;
   const artifact = manifest?.artifacts[0];
   const target = manifest !== null ? installTarget(manifest) : (record?.path ?? null);
@@ -193,6 +198,11 @@ export async function runShow(ctx: CommandContext): Promise<CommandOutcome> {
     lines.push('Signature: not checked (P2)');
   }
   lines.push('Installed: ' + (record !== undefined ? record.version + ' at ' + record.path : 'not installed'));
+  if (record?.hold === true) {
+    lines.push(
+      'Pinned: at ' + (record.requestedVersion ?? record.version) + ' (run "mup unhold ' + id + '")',
+    );
+  }
 
   return {
     data: {
