@@ -16,8 +16,9 @@ export function normalizeId(base: string): string {
   return id;
 }
 
-export function githubId(owner: string, repo: string): string {
-  return normalizeId(owner + '-' + repo);
+/** Derive the id from the repository name only (owner is never prefixed). */
+export function githubId(repo: string): string {
+  return normalizeId(repo);
 }
 
 export function appId(appPath: string): string {

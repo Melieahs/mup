@@ -40,6 +40,7 @@ const HELP = [
   '  --format <fmt>          dmg | zip | tar for an extensionless direct asset',
   '  --arch <arch>           x86_64 | arm64 | universal (default: host)',
   '  --id <id>               override the generated package id',
+  '                          (default: the repo name, or the .app name, normalized)',
   '  --out <dir>             write <dir>/manifests/<id>.json',
   '  --submit <repo-root>    write into <repo-root>/manual/ (mup-packages)',
   '  --push <owner/repo>     commit the manifest straight to a source repository',

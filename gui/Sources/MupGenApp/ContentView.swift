@@ -623,6 +623,7 @@ private struct PreviewPane: View {
 private struct DirectImportPanel: View {
     @EnvironmentObject private var model: GeneratorViewModel
     @State private var expanded = false
+    @State private var pendingDelete: SourcePackage?
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
@@ -697,11 +698,67 @@ private struct DirectImportPanel: View {
                     Spacer()
                 }
                 .font(.caption2)
+                Divider().padding(.vertical, 2)
+
+                HStack(spacing: 8) {
+                    Text("源包").font(.caption2).foregroundStyle(.secondary)
+                    Button("刷新列表") { model.refreshSourcePackages() }
+                        .disabled(model.isLoadingPackages || model.isImporting)
+                    if model.isLoadingPackages { ProgressView().controlSize(.small) }
+                    Spacer()
+                }
+                .font(.caption2)
+
+                if let message = model.sourceManageMessage {
+                    Text(message)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                }
+
+                if !model.sourcePackages.isEmpty {
+                    ForEach(model.sourcePackages.prefix(40)) { package in
+                        HStack(spacing: 6) {
+                            Text(package.id)
+                                .font(.caption2)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Button("删除", role: .destructive) { pendingDelete = package }
+                                .buttonStyle(.borderless)
+                                .font(.caption2)
+                        }
+                    }
+                    if model.sourcePackages.count > 40 {
+                        Text("还有 " + String(model.sourcePackages.count - 40) + " 个包…")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .padding(.top, 4)
         } label: {
             Label("直接导入到源仓库", systemImage: "arrow.up.doc")
                 .font(.caption)
+        }
+        .confirmationDialog(
+            pendingDelete.map { "删除 \($0.id)？" } ?? "删除包",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            presenting: pendingDelete
+        ) { package in
+            Button("删除 " + package.id, role: .destructive) {
+                model.deleteSourcePackage(package)
+                pendingDelete = nil
+            }
+            Button("取消", role: .cancel) { pendingDelete = nil }
+        } message: { package in
+            let target = model.directTargetRepo
+            let directory = model.directDirectory
+            Text("将从 \(target) 的 \(directory) 删除 \(package.path)，并从 index.json 移除条目。此操作会创建一个提交。")
         }
     }
 

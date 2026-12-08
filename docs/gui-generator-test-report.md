@@ -345,7 +345,7 @@ No packages installed.        exit 0
 
 - NSHumanReadableCopyright 缺失（规格标可选）；Resources/ 为空、无图标与 zh-Hans.lproj（规格标可选）。不算缺陷，仅记录。
 
-## 10. GUI 直接导入（mup-gen 0.2.0，实际执行）
+## 10. GUI 直接导入与源包管理（mup-gen 0.2.0 / 0.2.1，实际执行）
 
 对象：mup-gen.app 新增「直接导入到源仓库」面板（规格 §4.8，实现 `gui/Sources/MupGenCore/DirectImporter.swift`）。
 
@@ -356,6 +356,9 @@ No packages installed.        exit 0
 | D03 | 写入 live：一次 commit 同时新增 manifest 与更新 index.json | PASS | commit `fe8e3160`（"mup-gen: add mup-gen-smoke 158.0.8127.108"，added `manifests/mup-gen-smoke.json`，modified `index.json`） |
 | D04 | 清理：删除 smoke manifest 并由 build-index workflow 重建索引 | PASS | commit `7705c5a8` 删除文件；workflow run 48017254409/48017337453 success；commit `2cabd9c5` 重建 `index.json`（4 个包） |
 | D05 | GUI 面板点击（真机 UI 操作） | 未执行 | 同 §8 限制：需用户授权后人工操作 |
+| D06 | 源包管理单测 6 项（列包过滤非 JSON/目录、目录 404 返回空、删除预检移除索引条目、索引无该条目时跳过、包不存在 E34、删除只用 sha:null tree 条目） | PASS | `swift test`：Executed 88 tests, with 2 tests skipped and 0 failures（88 = 原 82 + 新增 6）；跳过的 2 项为 `MUP_GEN_LIVE=1` 的 live 测试 |
+| D07 | 自动 id 规则改为只用仓库名（不含 owner），TS 与 Swift 同步 | PASS | `npx vitest run tests/generator`：10 files / 98 tests 通过；`IDNormalizerTests` 断言 `githubId(repo: "Terminal") == "terminal"` |
+| D08 | GUI「删除」按钮真机点击与确认对话框 | 未执行 | 与 D05 同：只验证到 `DirectImporter.delete` 代码路径 |
 
 备注：D02/D03 直接调用 `DirectImporter`（与 GUI 按钮同一代码路径），GUI 按钮点击本身未做自动化验证；raw.githubusercontent.com 对清理结果有 CDN 缓存延迟，以 GitHub API 读取为准。
 
@@ -415,4 +418,5 @@ node bin/mup-gen.mjs octocat/Hello-World --json                             # 3
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
 | v1.1 | 2026-12-08 | 新增 §10 GUI 直接导入验证（D01–D05：80 项单测、live 只读/写入/清理）；原 §10–§12 顺延为 §11–§13 | captain |
+| v1.2 | 2026-12-08 | §10 扩为直接导入 + 源包管理：新增 D06/D07/D08（源包删除 6 项单测、自动 id 只用仓库名、删除按钮真机未执行） | captain |
 | v1.0 | 2026-12-07 | 首版（静态验收）：构建/结构/Info.plist/二进制/SPM 测试/CLI 生成+消费/错误路径；GUI 交互 9 项未执行；findings F-G1–F-G4 |

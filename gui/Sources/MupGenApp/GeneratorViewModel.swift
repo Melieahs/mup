@@ -36,6 +36,10 @@ final class GeneratorViewModel: ObservableObject {
     @Published var isImporting = false
     @Published var directResultText: String?
 
+    @Published var sourcePackages: [SourcePackage] = []
+    @Published var isLoadingPackages = false
+    @Published var sourceManageMessage: String?
+
     @Published var saveDirectory: String
     @Published var maxDownloadMB: Int
     @Published var targetArch: Arch
@@ -536,6 +540,83 @@ final class GeneratorViewModel: ObservableObject {
         }
     }
 
+    // MARK: - 源包管理（删除）
+
+    var sourceRepoParts: (owner: String, repo: String)? {
+        let parts = directTargetRepo.split(separator: "/").map(String.init)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return (parts[0], parts[1])
+    }
+
+    func refreshSourcePackages() {
+        guard let parts = sourceRepoParts else {
+            present(MupGenError(code: "E30", message: "目标仓库格式应为 owner/repo"))
+            return
+        }
+        guard !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            present(MupGenError(code: "E33", message: "需要 GitHub token 才能读取源仓库"))
+            return
+        }
+        isLoadingPackages = true
+        sourceManageMessage = nil
+        errorMessage = nil
+        currentTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let packages = try await DirectImporter(token: self.token).listPackages(
+                    owner: parts.owner,
+                    repo: parts.repo,
+                    branch: self.directBranch,
+                    directory: self.directDirectory
+                )
+                self.sourcePackages = packages
+                self.sourceManageMessage = packages.isEmpty
+                    ? "源仓库里没有包"
+                    : "共 " + String(packages.count) + " 个包"
+            } catch {
+                self.present(error)
+            }
+            self.isLoadingPackages = false
+        }
+    }
+
+    func deleteSourcePackage(_ package: SourcePackage) {
+        guard let parts = sourceRepoParts else {
+            present(MupGenError(code: "E30", message: "目标仓库格式应为 owner/repo"))
+            return
+        }
+        isLoadingPackages = true
+        errorMessage = nil
+        statusText = "正在删除 " + package.id + "…"
+        currentTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let importer = DirectImporter(token: self.token)
+                let plan = SourceDeletePlan(
+                    owner: parts.owner,
+                    repo: parts.repo,
+                    branch: self.directBranch,
+                    directory: self.directDirectory,
+                    id: package.id
+                )
+                let dryRun = try await importer.deleteDryRun(plan)
+                let result = try await importer.delete(dryRun)
+                if let url = result.commitURL {
+                    self.sourceManageMessage = "已删除 " + package.id + "：" + url.absoluteString
+                } else {
+                    self.sourceManageMessage = "已删除 " + package.id
+                }
+                self.sourcePackages.removeAll { $0.id == package.id }
+                if let url = result.commitURL {
+                    self.statusText = "已从源仓库删除 " + package.id + "：" + url.absoluteString
+                }
+            } catch {
+                self.present(error)
+            }
+            self.isLoadingPackages = false
+        }
+    }
+
     var submissionPlan: SubmissionPlan {
         SubmissionPlanner.plan(
             manifestJSON: manifestJSON,
@@ -582,7 +663,7 @@ final class GeneratorViewModel: ObservableObject {
 
         fields = GenFields()
         sources = [:]
-        fields.id = IDNormalizer.githubId(owner: parsed.owner, repo: parsed.repo)
+        fields.id = IDNormalizer.githubId(repo: parsed.repo)
         sources[.id] = .github
         fields.name = repo.fullName.split(separator: "/").last.map(String.init) ?? parsed.repo
         sources[.name] = .github

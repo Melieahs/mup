@@ -77,8 +77,8 @@ describe('mup-gen github mode (mocked API)', () => {
       expect(code).toBe(0);
       expect(calls).toHaveLength(1);
       expect(calls[0]).toContain('/releases/latest');
-      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'owner-repo.json'), 'utf8'));
-      expect(manifest.id).toBe('owner-repo');
+      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'repo.json'), 'utf8'));
+      expect(manifest.id).toBe('repo');
       expect(manifest.version).toBe('1.2.3');
       expect(manifest.artifacts[0].sha256).toBe(digest);
       expect(manifest.artifacts[0].bundleName).toBe('Demo.app');
@@ -86,9 +86,9 @@ describe('mup-gen github mode (mocked API)', () => {
       expect(manifest.update.strategy).toBe('managed');
       expect(manifest.notes).toBe('Generated without inspecting the bundle; bundleId and os.min unknown');
       const issues = checkManifest(manifest, {
-        manifestPath: join(box.dir, 'manifests', 'owner-repo.json'),
+        manifestPath: join(box.dir, 'manifests', 'repo.json'),
         sourceRoot: box.dir,
-        expectedId: 'owner-repo',
+        expectedId: 'repo',
         home: '/Users/test',
         hostArch: 'x86_64',
         osVersion: '14.0',
@@ -114,7 +114,7 @@ describe('mup-gen github mode (mocked API)', () => {
       );
       expect(code).toBe(0);
       expect(calls[0]).toContain('/releases/tags/v2.0.0');
-      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'owner-repo.json'), 'utf8'));
+      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'repo.json'), 'utf8'));
       expect(manifest.version).toBe('2.0.0');
       expect(manifest.artifacts[0].sha256).toBeUndefined();
       expect(manifest.update.strategy).toBe('manual');
@@ -142,7 +142,7 @@ describe('mup-gen github mode (mocked API)', () => {
         { io: out.io, deps: deps({ fetchImpl: fetchReleaseFor(body) }) },
       );
       expect(code).toBe(0);
-      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'owner-repo.json'), 'utf8'));
+      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'repo.json'), 'utf8'));
       expect(manifest.name).toBe('Demo App');
       expect(manifest.version).toBe('1.2.3');
       expect(manifest.os).toEqual({ min: '13', arch: ['universal'] });
@@ -156,9 +156,9 @@ describe('mup-gen github mode (mocked API)', () => {
       expect(manifest.artifacts[0].sha256).toBe(await sha256File(archive));
       expect(manifest.update.strategy).toBe('managed');
       const issues = checkManifest(manifest, {
-        manifestPath: join(box.dir, 'manifests', 'owner-repo.json'),
+        manifestPath: join(box.dir, 'manifests', 'repo.json'),
         sourceRoot: box.dir,
-        expectedId: 'owner-repo',
+        expectedId: 'repo',
         home: '/Users/test',
         hostArch: 'x86_64',
         osVersion: '14.0',
@@ -190,7 +190,7 @@ describe('mup-gen github mode (mocked API)', () => {
         { io: out.io, deps: deps({ fetchImpl: fetchReleaseFor(body) }) },
       );
       expect(code).toBe(0);
-      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'owner-repo.json'), 'utf8'));
+      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'repo.json'), 'utf8'));
       expect(manifest.name).toBe('Demo App');
       expect(manifest.artifacts[0].format).toBe('dmg');
       expect(manifest.artifacts[0].bundleName).toBe('Demo.app');
@@ -220,7 +220,7 @@ describe('mup-gen github mode (mocked API)', () => {
         { io: out.io, deps: deps({ fetchImpl: fetchReleaseFor(body) }) },
       );
       expect(code).toBe(0);
-      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'owner-repo.json'), 'utf8'));
+      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'repo.json'), 'utf8'));
       expect(manifest.artifacts[0].format).toBe('zip');
       expect(manifest.artifacts[0].bundleName).toBe('Demo.app');
     } finally {
@@ -247,7 +247,7 @@ describe('mup-gen github mode (mocked API)', () => {
         { io: out.io, deps: deps({ fetchImpl: fetchReleaseFor(body) }) },
       );
       expect(code).toBe(0);
-      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'owner-repo.json'), 'utf8'));
+      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'repo.json'), 'utf8'));
       expect(manifest.artifacts[0].format).toBe('zip');
     } finally {
       box.cleanup();
@@ -367,7 +367,7 @@ describe('mup-gen github mode (mocked API)', () => {
         { io: out.io, deps: deps({ fetchImpl: fetchReleaseFor(body) }) },
       );
       expect(code).toBe(0);
-      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'owner-repo.json'), 'utf8'));
+      const manifest = JSON.parse(readFileSync(join(box.dir, 'manifests', 'repo.json'), 'utf8'));
       expect(manifest.artifacts[0].url).toBe('https://example.com/Other.app.zip');
       expect(manifest.artifacts[0].bundleName).toBe('Other.app');
     } finally {

@@ -555,6 +555,108 @@ final class DirectImportTests: XCTestCase {
         }
     }
 
+    // MARK: - 源包管理（列表 / 删除）
+
+    func testListPackagesFiltersJSONFiles() async throws {
+        let files: [[String: Any]] = [
+            ["name": "demo-app.json", "path": "manifests/demo-app.json", "sha": "sha1", "size": 100, "type": "file"],
+            ["name": "readme.txt", "path": "manifests/readme.txt", "sha": "sha2", "size": 10, "type": "file"],
+            ["name": "nested", "path": "manifests/nested", "sha": "sha3", "size": 0, "type": "dir"],
+        ]
+        let payload = try JSONSerialization.data(withJSONObject: files)
+        StubURLProtocol.handler = { request in
+            let url = request.url?.absoluteString ?? ""
+            if url.contains("/contents/manifests?ref=main") {
+                return (200, payload)
+            }
+            return (404, Data("{}".utf8))
+        }
+        let packages = try await importer().listPackages(owner: "Melieahs", repo: "mup-personal")
+        XCTAssertEqual(packages.map(\.id), ["demo-app"])
+        XCTAssertEqual(packages.first?.path, "manifests/demo-app.json")
+        XCTAssertEqual(packages.first?.sha, "sha1")
+    }
+
+    func testListPackagesReturnsEmptyWhenDirectoryMissing() async throws {
+        StubURLProtocol.handler = { _ in (404, Data("{}".utf8)) }
+        let packages = try await importer().listPackages(owner: "Melieahs", repo: "mup-personal")
+        XCTAssertTrue(packages.isEmpty)
+    }
+
+    func testDeleteDryRunRemovesIndexEntry() async throws {
+        StubURLProtocol.handler = handler(
+            manifestStatus: 200,
+            remoteManifest: manifest(),
+            indexStatus: 200,
+            indexJSON: index(with: [
+                ["id": "demo-app", "name": "Demo", "version": "1.2.3", "manifest": "manifests/demo-app.json"],
+                ["id": "other-app", "name": "Other", "version": "2.0.0", "manifest": "manifests/other-app.json"],
+            ])
+        )
+        let plan = SourceDeletePlan(owner: "Melieahs", repo: "mup-personal", branch: "main", directory: "manifests", id: "demo-app")
+        let dryRun = try await importer().deleteDryRun(plan)
+        XCTAssertTrue(dryRun.canDelete)
+        XCTAssertEqual(dryRun.manifestSHA, "remote-sha")
+        XCTAssertEqual(dryRun.indexPath, "index.json")
+        let json = try XCTUnwrap(dryRun.indexJSON)
+        let root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        XCTAssertEqual((root?["packages"] as? [[String: Any]])?.compactMap { $0["id"] as? String }, ["other-app"])
+        XCTAssertEqual(dryRun.files.map(\.path), ["manifests/demo-app.json", "index.json"])
+    }
+
+    func testDeleteDryRunWithoutIndexEntrySkipsIndex() async throws {
+        StubURLProtocol.handler = handler(manifestStatus: 200, remoteManifest: manifest(), indexStatus: 404)
+        let plan = SourceDeletePlan(owner: "Melieahs", repo: "mup-personal", branch: "main", directory: "manifests", id: "demo-app")
+        let dryRun = try await importer().deleteDryRun(plan)
+        XCTAssertNil(dryRun.indexPath)
+        XCTAssertNil(dryRun.indexJSON)
+        XCTAssertEqual(dryRun.files.map(\.path), ["manifests/demo-app.json"])
+    }
+
+    func testDeleteDryRunMissingPackageThrowsE34() async throws {
+        StubURLProtocol.handler = handler(manifestStatus: 404)
+        let plan = SourceDeletePlan(owner: "Melieahs", repo: "mup-personal", branch: "main", directory: "manifests", id: "demo-app")
+        do {
+            _ = try await importer().deleteDryRun(plan)
+            XCTFail("应抛 E34")
+        } catch let error as DirectImportError {
+            XCTAssertEqual(error.code, "E34")
+        }
+    }
+
+    func testDeleteCommitsRemovalWithNullTreeEntry() async throws {
+        StubURLProtocol.handler = handler(
+            manifestStatus: 200,
+            remoteManifest: manifest(),
+            indexStatus: 200,
+            indexJSON: index(with: [
+                ["id": "demo-app", "name": "Demo", "version": "1.2.3", "manifest": "manifests/demo-app.json"],
+            ])
+        )
+        let importer = self.importer()
+        let plan = SourceDeletePlan(owner: "Melieahs", repo: "mup-personal", branch: "main", directory: "manifests", id: "demo-app")
+        let dryRun = try await importer.deleteDryRun(plan)
+        StubURLProtocol.clearCaptured()
+        let result = try await importer.delete(dryRun)
+        XCTAssertEqual(result.commitURL?.absoluteString, "https://github.com/Melieahs/mup-personal/commit/commit-sha")
+        XCTAssertEqual(result.removedPaths, ["manifests/demo-app.json", "index.json"])
+
+        let captures = StubURLProtocol.captured()
+        let tree = try XCTUnwrap(captures.first { $0.method == "POST" && $0.url.hasSuffix("/git/trees") })
+        let treeBody = try JSONSerialization.jsonObject(with: tree.body ?? Data()) as? [String: Any]
+        let entries = treeBody?["tree"] as? [[String: Any]]
+        XCTAssertEqual(entries?.compactMap { $0["path"] as? String }, ["manifests/demo-app.json", "index.json"])
+        XCTAssertTrue(entries?.first?["sha"] is NSNull)
+
+        let commit = try XCTUnwrap(captures.first { $0.method == "POST" && $0.url.hasSuffix("/git/commits") })
+        let commitBody = try JSONSerialization.jsonObject(with: commit.body ?? Data()) as? [String: Any]
+        XCTAssertEqual(commitBody?["message"] as? String, "mup-gen: remove demo-app")
+
+        let patch = try XCTUnwrap(captures.first { $0.method == "PATCH" && $0.url.contains("/git/refs/heads/main") })
+        let patchBody = try JSONSerialization.jsonObject(with: patch.body ?? Data()) as? [String: Any]
+        XCTAssertEqual(patchBody?["sha"] as? String, "commit-sha")
+    }
+
     private func index(with packages: [[String: Any]]) -> String {
         let root: [String: Any] = ["schemaVersion": 1, "packages": packages]
         let data = try! JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])

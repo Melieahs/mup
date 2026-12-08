@@ -25,7 +25,7 @@ final class IDNormalizerTests: XCTestCase {
     }
 
     func testGithubAndAppIds() {
-        XCTAssertEqual(IDNormalizer.githubId(owner: "Acme", repo: "Terminal"), "acme-terminal")
+        XCTAssertEqual(IDNormalizer.githubId(repo: "Terminal"), "terminal")
         XCTAssertEqual(IDNormalizer.appId(appURL: URL(fileURLWithPath: "/Applications/Firefox.app")), "firefox")
         XCTAssertEqual(IDNormalizer.appId(appURL: URL(fileURLWithPath: "/tmp/A B.app")), "a-b")
     }

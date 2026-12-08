@@ -334,7 +334,20 @@ gui/
 3. 「直接导入」在一次提交内完成：创建 manifest blob（索引有变更时再加 index blob）→ 以分支树为 `base_tree` 建 tree → 建 commit（`parents=[分支头]`）→ PATCH 分支 ref（`force:false`）。预检后分支被前移时返回 422，提示重新预检后再试。
 4. 成功后显示 commit URL。
 
-边界：不删除任何文件、不修改分支保护设置；等价值时零写入；token 只读自设置（钥匙串优先，回退 `~/.mup/credentials.json` 的 `github.token`，不回写）。
+边界：导入本身不删除任何文件、不修改分支保护设置；等价值时零写入；token 只读自设置（钥匙串优先，回退 `~/.mup/credentials.json` 的 `github.token`，不回写）。删除见 §4.9。
+
+### 4.9 源包管理（删除）
+
+面板内「源包」区复用 §4.8 的仓库/分支/目录输入，点「刷新列表」列出该目录下的 manifest：只显示 `.json` 文件，按 id 排序，最多显示 40 个（更多时提示剩余数量）。
+
+删除流程【必须】：
+
+1. 点某个包的「删除」→ 确认对话框（说明将删除 manifest、从 `index.json` 移除条目，并创建一个提交）。
+2. `DirectImporter.deleteDryRun`：读取远端 manifest 的 blob sha（404 → E34「源仓库中没有这个包」），读取索引并算出移除该 id 后的新索引；索引里本来没有这个包时只删 manifest、不动索引。
+3. `DirectImporter.delete`：一次提交内删除 manifest（tree entry `sha: null`），索引有变更时再加 index blob → 以分支树为 `base_tree` 建 tree → commit `mup-gen: remove <id>` → PATCH ref（`force:false`；预检后分支前移返回 422，提示重新加载列表）。
+4. 成功后刷新列表并显示 commit URL。
+
+边界：只删 manifest 与索引条目，不动其他文件、不改分支保护；删除必须经确认；token 要求同 §4.8。
 
 ## 5. 状态机
 
@@ -1312,6 +1325,7 @@ mup-gen.app/
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.3 | 2026-12-08 | 新增 §4.8 直接导入到源仓库（GUI 内一次 commit 直推可配置仓库/分支/目录，预检状态 new/overwrite/equivalent/conflict）；Q6 拆分为 PR 通道固定目标 + 直接导入可配置 | captain |
+| v0.3.1 | 2026-12-08 | 新增 §4.9 源包管理（列出并删除源仓库中的 manifest，删除时同步移除 index 条目）；自动 id 改为只用仓库名（不再拼接 owner） | captain |
 | v0.2 | 2026-12-08 | 实现对齐（t59，依据 t67/t68）：头部状态与实现状态；§3.1 模块树与 §3.2 边界表改为实际组件（`AssetResolver`/`GitHubAPI`/`ArchiveInspector`/`PlistReader`/`ArchDetector`/`ManifestValidator`/`GitHubSubmitter` 等，修正 t58 F-G1 命名不一致）；§8.3 按实现重写并声明与 CLI §4.3 的口径差异（R3-2）；§12.2 默认架构改 `x86_64`（与 `build-gui.sh` 一致）、版本源路径补全 `gui/` 前缀 | software-architect |
 | v0.1.1 | 2026-12-07 | 同步 `manifest-generator.md` v0.2.0（t61）：§11.2/§11.3/§11.4/§11.5 提交幂等改为剥离 `provenance.convertedAt` 与 `upstream.syncedAt` 后比较（等价 → E36，不等价 → 确认覆盖、分支带时间戳、PUT 带 `sha`、标题 `manual: update`）；§4.6/§9.1 description 改为 `repo.description` 优先、release body 首段去 Markdown、截断 200 码点；§13.1 新增 E36；§15 新增 T-G 两条与 M28-M30；§17 关闭 Q14、新增 Q17 | requirements-analyst |
 | v0.1 | 2026-12-07 | 初稿：范围 S1-S14、非目标 N1-N16、架构与 Node 边界、交互与状态机、6 个线框、L1-L12 与 V1-V12 分工、输出与提交、打包脚本与 Info.plist、错误码 E1-E35、可访问性、测试与手测清单、待确认 Q1-Q16 | requirements-analyst |

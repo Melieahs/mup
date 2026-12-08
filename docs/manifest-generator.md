@@ -522,10 +522,10 @@ mup-gen app <path/to/Foo.app> --url <https-url> [options]
 
 ### 6.1 id 规范化算法
 
-【必须】GitHub 模式按以下步骤生成 id（顺序固定）：
+【必须】GitHub 模式按以下步骤生成 id（顺序固定，v0.9.0 起只用 repo 名，不再拼接 owner）：
 
 ```
-base = owner + "-" + repo
+base = repo
 1. toLowerCase()
 2. 非 [a-z0-9._-] 的字符 -> "-"
 3. 连续 "-" 折叠为一个；去掉首尾的 "-" 与 "."
@@ -536,13 +536,15 @@ base = owner + "-" + repo
 
 | 输入（owner/repo） | id |
 | --- | --- |
-| `alacritty/alacritty` | `alacritty-alacritty` |
-| `Melieahs/Mup.Gen` | `melieahs-mup.gen` |
-| `owner/my_repo` | `owner-my_repo` |
-| `_owner/foo` | `p-_owner-foo` |
-| `.hidden/x` | `hidden-x` |
-| `a---b/c` | `a-b-c` |
-| 65 字符以上的组合 | 前 55 + `-` + 8 位哈希 |
+| `alacritty/alacritty` | `alacritty` |
+| `Melieahs/Mup.Gen` | `mup.gen` |
+| `owner/my_repo` | `my_repo` |
+| `_owner/foo` | `foo` |
+| `.hidden/x` | `x` |
+| `a---b/c` | `c` |
+| 65 字符以上的 repo 名 | 前 55 + `-` + 8 位哈希 |
+
+> 变更说明：v0.9.0 之前 id 为 `owner-repo` 拼接形式；旧 id 的包仍可安装/升级，本次只改变新生成 manifest 的缺省 id。仓库重名时用 `--id` 区分。
 
 【必须】`--id` 覆盖时不做规范化：原值直接按 `ID_PATTERN` 校验，非法 → 2（不静默修正用户输入）。
 

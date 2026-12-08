@@ -25,8 +25,9 @@ public enum IDNormalizer {
         return id
     }
 
-    public static func githubId(owner: String, repo: String) -> String {
-        normalize(owner + "-" + repo)
+    /// 只用仓库名（v0.9.0 起不再拼接 owner）。
+    public static func githubId(repo: String) -> String {
+        normalize(repo)
     }
 
     public static func appId(appURL: URL) -> String {

@@ -12,8 +12,9 @@ describe('normalizeId', () => {
   });
 
   it('derives github and app ids', () => {
-    expect(githubId('alacritty', 'alacritty')).toBe('alacritty-alacritty');
-    expect(githubId('Melieahs', 'Mup.Gen')).toBe('melieahs-mup.gen');
+    expect(githubId('alacritty')).toBe('alacritty');
+    expect(githubId('Mup.Gen')).toBe('mup.gen');
+    expect(githubId('Visual-Studio-Code')).toBe('visual-studio-code');
     expect(appId('/Applications/Demo App.app')).toBe('demo-app');
   });
 

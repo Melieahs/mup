@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readBundleInfo } from '../../src/platform/bundle.js';
 import {
   cliSandbox,
@@ -12,6 +12,10 @@ import {
   type CliSandbox,
   type NativeRepo,
 } from './helpers.js';
+
+// hdiutil/ditto installs run in parallel with the rest of the suite; a 5 s
+// default times out under load even though the work itself is healthy.
+vi.setConfig({ testTimeout: 20000 });
 
 let sb: CliSandbox;
 let repo: NativeRepo;

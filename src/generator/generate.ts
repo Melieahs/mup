@@ -206,7 +206,7 @@ export async function generateGithub(rawInput: string, opts: GenOptions, deps: G
       warnings.push('warning: --no-inspect: inferred bundleName ' + bundleName + ' from the asset name');
     }
     const manifest = buildManifest({
-      id: opts.id ?? githubId(input.owner, input.repo),
+      id: opts.id ?? githubId(input.repo),
       name: titleCaseRepo(input.repo),
       version,
       description: cleanDescription(release.body),
@@ -239,12 +239,12 @@ export async function generateGithub(rawInput: string, opts: GenOptions, deps: G
     checkMaxSize(chosen.asset, opts.maxDownloadMb);
     const archive = join(work, chosen.asset.name);
     await acquireArtifact(chosen.asset.browser_download_url, archive, {
-      id: opts.id ?? githubId(input.owner, input.repo),
+      id: opts.id ?? githubId(input.repo),
       timeoutMs: 600_000,
       expectedSha256: digest,
     });
     if (digest !== undefined) {
-      await verifySha256(archive, digest, { id: opts.id ?? githubId(input.owner, input.repo) });
+      await verifySha256(archive, digest, { id: opts.id ?? githubId(input.repo) });
     }
     const size = statSync(archive).size;
     if (chosen.asset.size > 0 && size !== chosen.asset.size) {
@@ -264,7 +264,7 @@ export async function generateGithub(rawInput: string, opts: GenOptions, deps: G
     const version = requireVersion(bundle.shortVersion ?? bundle.bundleVersion ?? stripTag(tag), 'Info.plist/tag');
     const bundleId = opts.bundleId ?? bundle.bundleId;
     const manifest = buildManifest({
-      id: opts.id ?? githubId(input.owner, input.repo),
+      id: opts.id ?? githubId(input.repo),
       name: bundle.displayName ?? bundle.bundleName?.replace(/\.app$/i, '') ?? titleCaseRepo(input.repo),
       version,
       description: cleanDescription(release.body),

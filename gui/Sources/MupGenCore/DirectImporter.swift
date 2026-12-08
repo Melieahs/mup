@@ -121,6 +121,85 @@ public struct DirectImportError: Error, LocalizedError, Equatable, Sendable {
     }
 }
 
+/// 源仓库中的一个 manifest 条目（用于源包管理列表）。
+public struct SourcePackage: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let path: String
+    public let sha: String
+    public let size: Int
+
+    public init(id: String, path: String, sha: String, size: Int = 0) {
+        self.id = id
+        self.path = path
+        self.sha = sha
+        self.size = size
+    }
+}
+
+/// 从源仓库删除一个 manifest，并从同级 index.json 移除对应条目。
+public struct SourceDeletePlan: Sendable, Equatable {
+    public let owner: String
+    public let repo: String
+    public let branch: String
+    public let directory: String
+    public let id: String
+
+    public init(
+        owner: String,
+        repo: String,
+        branch: String = "main",
+        directory: String = "manifests",
+        id: String
+    ) {
+        self.owner = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.repo = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.branch = branch.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "main"
+        let dir = directory.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        self.directory = dir.isEmpty ? "manifests" : dir
+        self.id = id
+    }
+
+    public var manifestPath: String { directory + "/" + id + ".json" }
+    public var indexPath: String { DirectImportPlan.indexPath(for: directory) }
+    public var repositoryLabel: String { owner + "/" + repo }
+}
+
+public struct SourceDeleteDryRun: Sendable, Equatable {
+    public let plan: SourceDeletePlan
+    /// 远端 manifest 的 blob sha；非空表示可以删除。
+    public let manifestSHA: String
+    /// 需要同时更新的索引路径；nil 表示索引里没有这个包。
+    public let indexPath: String?
+    public let indexJSON: String?
+
+    public init(plan: SourceDeletePlan, manifestSHA: String, indexPath: String? = nil, indexJSON: String? = nil) {
+        self.plan = plan
+        self.manifestSHA = manifestSHA
+        self.indexPath = indexPath
+        self.indexJSON = indexJSON
+    }
+
+    public var canDelete: Bool { !manifestSHA.isEmpty }
+
+    public var files: [DirectImportFile] {
+        var files = [DirectImportFile(action: "delete", path: plan.manifestPath)]
+        if indexPath != nil {
+            files.append(DirectImportFile(action: "update", path: plan.indexPath))
+        }
+        return files
+    }
+}
+
+public struct SourceDeleteResult: Sendable, Equatable {
+    public let commitURL: URL?
+    public let removedPaths: [String]
+
+    public init(commitURL: URL?, removedPaths: [String]) {
+        self.commitURL = commitURL
+        self.removedPaths = removedPaths
+    }
+}
+
 /// 使用 GitHub Git Data API 直接提交到源仓库的默认分支。
 public struct DirectImporter: @unchecked Sendable {
     private let token: String
@@ -169,7 +248,7 @@ public struct DirectImporter: @unchecked Sendable {
         var state: SubmissionState = .new
         var manifestAction = "create"
         do {
-            let result = try await request(method: "GET", path: contentsPath(plan: plan, plan.manifestPath),
+            let result = try await request(method: "GET", path: contentsPath(owner: plan.owner, repo: plan.repo, plan.manifestPath),
                                            query: [URLQueryItem(name: "ref", value: plan.branch)], body: nil)
             switch result.status {
             case 404:
@@ -197,7 +276,7 @@ public struct DirectImporter: @unchecked Sendable {
         var indexAction: String? = nil
         if plan.updateIndex {
             do {
-                let result = try await request(method: "GET", path: contentsPath(plan: plan, plan.indexPath),
+                let result = try await request(method: "GET", path: contentsPath(owner: plan.owner, repo: plan.repo, plan.indexPath),
                                                query: [URLQueryItem(name: "ref", value: plan.branch)], body: nil)
                 let existing: String?
                 switch result.status {
@@ -259,10 +338,10 @@ public struct DirectImporter: @unchecked Sendable {
         }
 
         let plan = dryRun.plan
-        let baseSHA = try await branchSHA(plan: plan)
-        let parentTree = try await commitTreeSHA(plan: plan, commitSHA: baseSHA)
+        let baseSHA = try await branchSHA(owner: plan.owner, repo: plan.repo, branch: plan.branch)
+        let parentTree = try await commitTreeSHA(owner: plan.owner, repo: plan.repo, commitSHA: baseSHA)
 
-        let manifestBlob = try await createBlob(plan: plan, content: plan.manifestJSON)
+        let manifestBlob = try await createBlob(owner: plan.owner, repo: plan.repo, content: plan.manifestJSON)
         var entries: [[String: Any]] = [[
             "path": plan.manifestPath,
             "mode": "100644",
@@ -271,7 +350,7 @@ public struct DirectImporter: @unchecked Sendable {
         ]]
         if plan.updateIndex, let indexJSON = dryRun.indexJSON,
            dryRun.files.contains(where: { $0.path == plan.indexPath && $0.action != "unchanged" }) {
-            let indexBlob = try await createBlob(plan: plan, content: indexJSON)
+            let indexBlob = try await createBlob(owner: plan.owner, repo: plan.repo, content: indexJSON)
             entries.append([
                 "path": plan.indexPath,
                 "mode": "100644",
@@ -282,12 +361,169 @@ public struct DirectImporter: @unchecked Sendable {
 
         let action = dryRun.state == .overwrite ? "update" : "add"
         let message = "mup-gen: " + action + " " + plan.id + " " + plan.version
-        let treeSHA = try await createTree(plan: plan, baseTree: parentTree, entries: entries)
-        let commitSHA = try await createCommit(plan: plan, message: message, tree: treeSHA, parent: baseSHA)
-        try await updateRef(plan: plan, sha: commitSHA)
+        let treeSHA = try await createTree(owner: plan.owner, repo: plan.repo, baseTree: parentTree, entries: entries)
+        let commitSHA = try await createCommit(owner: plan.owner, repo: plan.repo, message: message, tree: treeSHA, parent: baseSHA)
+        try await updateRef(owner: plan.owner, repo: plan.repo, branch: plan.branch, sha: commitSHA)
 
         let url = URL(string: "https://github.com/" + plan.repositoryLabel + "/commit/" + commitSHA)
         return DirectImportResult(commitURL: url, alreadyPresent: false, files: dryRun.files)
+    }
+
+    // MARK: - 源包管理（列表 / 删除）
+
+    /// 列出源仓库 manifest 目录下的包（只保留 .json 文件，按 id 排序）。
+    public func listPackages(
+        owner: String,
+        repo: String,
+        branch: String = "main",
+        directory: String = "manifests"
+    ) async throws -> [SourcePackage] {
+        let trimmedOwner = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedRepo = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawDir = directory.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        let dir = rawDir.isEmpty ? "manifests" : rawDir
+        let result = try await request(
+            method: "GET",
+            path: ["repos", trimmedOwner, trimmedRepo, "contents"]
+                + dir.split(separator: "/").map(String.init),
+            query: [URLQueryItem(name: "ref", value: branch)],
+            body: nil
+        )
+        switch result.status {
+        case 200:
+            break
+        case 404:
+            return []
+        case 401, 403:
+            throw DirectImportError(code: "E33", message: "认证失败或无权限", detail: "HTTP " + String(result.status))
+        default:
+            throw DirectImportError(code: "E30", message: "读取源包列表失败", detail: "HTTP " + String(result.status))
+        }
+        guard let array = try? JSONSerialization.jsonObject(with: result.data) as? [[String: Any]] else {
+            throw DirectImportError(code: "E30", message: "源包列表格式无法解析")
+        }
+        var packages: [SourcePackage] = []
+        for item in array {
+            guard (item["type"] as? String) == "file",
+                  let name = item["name"] as? String,
+                  name.hasSuffix(".json"),
+                  !name.hasPrefix("."),
+                  let path = item["path"] as? String,
+                  let sha = item["sha"] as? String else { continue }
+            packages.append(SourcePackage(
+                id: String(name.dropLast(5)),
+                path: path,
+                sha: sha,
+                size: item["size"] as? Int ?? 0
+            ))
+        }
+        return packages.sorted { $0.id < $1.id }
+    }
+
+    /// 预检删除：确认 manifest 存在，并算出移除该包后的 index.json。
+    public func deleteDryRun(_ plan: SourceDeletePlan) async throws -> SourceDeleteDryRun {
+        let manifest = try await request(
+            method: "GET",
+            path: contentsPath(owner: plan.owner, repo: plan.repo, plan.manifestPath),
+            query: [URLQueryItem(name: "ref", value: plan.branch)],
+            body: nil
+        )
+        let sha: String
+        switch manifest.status {
+        case 200:
+            guard let object = try? JSONSerialization.jsonObject(with: manifest.data) as? [String: Any],
+                  let value = object["sha"] as? String, !value.isEmpty else {
+                throw DirectImportError(code: "E30", message: "无法读取 manifest 的 sha")
+            }
+            sha = value
+        case 404:
+            throw DirectImportError(code: "E34", message: "源仓库中没有这个包", detail: plan.manifestPath)
+        case 401, 403:
+            throw DirectImportError(code: "E33", message: "认证失败或无权限", detail: "HTTP " + String(manifest.status))
+        default:
+            throw DirectImportError(code: "E30", message: "读取 manifest 失败", detail: "HTTP " + String(manifest.status))
+        }
+
+        let index = try await request(
+            method: "GET",
+            path: contentsPath(owner: plan.owner, repo: plan.repo, plan.indexPath),
+            query: [URLQueryItem(name: "ref", value: plan.branch)],
+            body: nil
+        )
+        var indexPath: String? = nil
+        var indexJSON: String? = nil
+        switch index.status {
+        case 200:
+            let existing = try parseContent(index.data)
+            let built = try buildIndexRemoving(existing: existing, id: plan.id)
+            if built.changed {
+                indexPath = plan.indexPath
+                indexJSON = built.json
+            }
+        case 404:
+            break
+        case 401, 403:
+            throw DirectImportError(code: "E33", message: "认证失败或无权限", detail: "HTTP " + String(index.status))
+        default:
+            throw DirectImportError(code: "E30", message: "读取索引失败", detail: "HTTP " + String(index.status))
+        }
+        return SourceDeleteDryRun(plan: plan, manifestSHA: sha, indexPath: indexPath, indexJSON: indexJSON)
+    }
+
+    /// 一次 commit 删除 manifest（并在索引里移除条目）。
+    public func delete(_ dryRun: SourceDeleteDryRun) async throws -> SourceDeleteResult {
+        guard dryRun.canDelete else {
+            throw DirectImportError(code: "E34", message: "源仓库中没有这个包", detail: dryRun.plan.manifestPath)
+        }
+        let plan = dryRun.plan
+        let baseSHA = try await branchSHA(owner: plan.owner, repo: plan.repo, branch: plan.branch)
+        let parentTree = try await commitTreeSHA(owner: plan.owner, repo: plan.repo, commitSHA: baseSHA)
+
+        var entries: [[String: Any]] = [[
+            "path": plan.manifestPath,
+            "mode": "100644",
+            "type": "blob",
+            "sha": NSNull(),
+        ]]
+        var paths = [plan.manifestPath]
+        if let indexJSON = dryRun.indexJSON {
+            let blob = try await createBlob(owner: plan.owner, repo: plan.repo, content: indexJSON)
+            entries.append([
+                "path": plan.indexPath,
+                "mode": "100644",
+                "type": "blob",
+                "sha": blob,
+            ])
+            paths.append(plan.indexPath)
+        }
+        let treeSHA = try await createTree(owner: plan.owner, repo: plan.repo, baseTree: parentTree, entries: entries)
+        let commitSHA = try await createCommit(
+            owner: plan.owner,
+            repo: plan.repo,
+            message: "mup-gen: remove " + plan.id,
+            tree: treeSHA,
+            parent: baseSHA
+        )
+        try await updateRef(owner: plan.owner, repo: plan.repo, branch: plan.branch, sha: commitSHA)
+        let url = URL(string: "https://github.com/" + plan.repositoryLabel + "/commit/" + commitSHA)
+        return SourceDeleteResult(commitURL: url, removedPaths: paths)
+    }
+
+    /// 从索引里删掉一个 id；索引里本来没有这个包时返回 changed=false。
+    private func buildIndexRemoving(existing: String, id: String) throws -> BuiltIndex {
+        guard let data = existing.data(using: .utf8),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw DirectImportError(code: "E30", message: "无法解析索引")
+        }
+        var packages: [[String: Any]] = []
+        if let array = root["packages"] as? [[String: Any]] { packages = array }
+        guard packages.contains(where: { ($0["id"] as? String) == id }) else {
+            return BuiltIndex(json: existing, changed: false)
+        }
+        packages.removeAll { ($0["id"] as? String) == id }
+        root["packages"] = packages
+        if root["schemaVersion"] == nil { root["schemaVersion"] = 1 }
+        return BuiltIndex(json: try serialize(root), changed: true)
     }
 
     // MARK: - 索引
@@ -345,12 +581,12 @@ public struct DirectImporter: @unchecked Sendable {
         return text
     }
 
-    private func contentsPath(plan: DirectImportPlan, _ file: String) -> [String] {
-        ["repos", plan.owner, plan.repo, "contents"] + file.split(separator: "/").map(String.init)
+    private func contentsPath(owner: String, repo: String, _ file: String) -> [String] {
+        ["repos", owner, repo, "contents"] + file.split(separator: "/").map(String.init)
     }
 
-    private func branchSHA(plan: DirectImportPlan) async throws -> String {
-        let data = try await getJSON(path: ["repos", plan.owner, plan.repo, "git", "ref", "heads", plan.branch])
+    private func branchSHA(owner: String, repo: String, branch: String) async throws -> String {
+        let data = try await getJSON(path: ["repos", owner, repo, "git", "ref", "heads", branch])
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let nested = object["object"] as? [String: Any],
               let sha = nested["sha"] as? String else {
@@ -359,8 +595,8 @@ public struct DirectImporter: @unchecked Sendable {
         return sha
     }
 
-    private func commitTreeSHA(plan: DirectImportPlan, commitSHA: String) async throws -> String {
-        let data = try await getJSON(path: ["repos", plan.owner, plan.repo, "git", "commits", commitSHA])
+    private func commitTreeSHA(owner: String, repo: String, commitSHA: String) async throws -> String {
+        let data = try await getJSON(path: ["repos", owner, repo, "git", "commits", commitSHA])
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tree = object["tree"] as? [String: Any],
               let sha = tree["sha"] as? String else {
@@ -369,9 +605,9 @@ public struct DirectImporter: @unchecked Sendable {
         return sha
     }
 
-    private func createBlob(plan: DirectImportPlan, content: String) async throws -> String {
+    private func createBlob(owner: String, repo: String, content: String) async throws -> String {
         let body: [String: Any] = ["content": Data(content.utf8).base64EncodedString(), "encoding": "base64"]
-        let result = try await request(method: "POST", path: ["repos", plan.owner, plan.repo, "git", "blobs"], body: body)
+        let result = try await request(method: "POST", path: ["repos", owner, repo, "git", "blobs"], body: body)
         guard (200...299).contains(result.status),
               let object = try? JSONSerialization.jsonObject(with: result.data) as? [String: Any],
               let sha = object["sha"] as? String else {
@@ -380,9 +616,9 @@ public struct DirectImporter: @unchecked Sendable {
         return sha
     }
 
-    private func createTree(plan: DirectImportPlan, baseTree: String, entries: [[String: Any]]) async throws -> String {
+    private func createTree(owner: String, repo: String, baseTree: String, entries: [[String: Any]]) async throws -> String {
         let body: [String: Any] = ["base_tree": baseTree, "tree": entries]
-        let result = try await request(method: "POST", path: ["repos", plan.owner, plan.repo, "git", "trees"], body: body)
+        let result = try await request(method: "POST", path: ["repos", owner, repo, "git", "trees"], body: body)
         guard (200...299).contains(result.status),
               let object = try? JSONSerialization.jsonObject(with: result.data) as? [String: Any],
               let sha = object["sha"] as? String else {
@@ -391,9 +627,9 @@ public struct DirectImporter: @unchecked Sendable {
         return sha
     }
 
-    private func createCommit(plan: DirectImportPlan, message: String, tree: String, parent: String) async throws -> String {
+    private func createCommit(owner: String, repo: String, message: String, tree: String, parent: String) async throws -> String {
         let body: [String: Any] = ["message": message, "tree": tree, "parents": [parent]]
-        let result = try await request(method: "POST", path: ["repos", plan.owner, plan.repo, "git", "commits"], body: body)
+        let result = try await request(method: "POST", path: ["repos", owner, repo, "git", "commits"], body: body)
         guard (200...299).contains(result.status),
               let object = try? JSONSerialization.jsonObject(with: result.data) as? [String: Any],
               let sha = object["sha"] as? String else {
@@ -402,9 +638,9 @@ public struct DirectImporter: @unchecked Sendable {
         return sha
     }
 
-    private func updateRef(plan: DirectImportPlan, sha: String) async throws {
+    private func updateRef(owner: String, repo: String, branch: String, sha: String) async throws {
         let body: [String: Any] = ["sha": sha, "force": false]
-        let result = try await request(method: "PATCH", path: ["repos", plan.owner, plan.repo, "git", "refs", "heads", plan.branch], body: body)
+        let result = try await request(method: "PATCH", path: ["repos", owner, repo, "git", "refs", "heads", branch], body: body)
         if result.status == 422 {
             throw DirectImportError(code: "E35", message: "分支已前移", detail: "目标分支在预检后更新过，请重新预检再导入")
         }
