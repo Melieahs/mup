@@ -125,6 +125,8 @@ public enum ManifestBuilder {
         switch origin {
         case .github(let repo, _, _): return "https://github.com/" + repo
         case .localApp: return ""
+        // 直链没有可推断的主页；留空，由用户自行填写。
+        case .directUrl: return ""
         }
     }
 
@@ -132,6 +134,7 @@ public enum ManifestBuilder {
         switch origin {
         case .github(let repo, _, _): return "https://github.com/" + repo
         case .localApp: return fields.url
+        case .directUrl(let url): return url
         }
     }
 

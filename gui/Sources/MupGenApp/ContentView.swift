@@ -118,16 +118,22 @@ private struct InputPane: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("输入")
                     .font(.headline)
+                Text(model.mode.subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
 
                 Picker("输入方式", selection: $model.mode) {
                     Text("GitHub").tag(InputMode.github)
                     Text("本地 .app").tag(InputMode.localApp)
+                    Text("下载链接").tag(InputMode.directUrl)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
 
                 if model.mode == .github {
                     githubInput
+                } else if model.mode == .directUrl {
+                    directURLInput
                 } else {
                     LocalDropView()
                 }
@@ -175,6 +181,36 @@ private struct InputPane: View {
             Text("支持仓库页、/releases/latest、/releases/tag/<tag> 与资产直链。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var directURLInput: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("https://example.com/App.dmg", text: $model.directURLText)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { model.loadDirectURL() }
+            Button {
+                model.loadDirectURL()
+            } label: {
+                Label("下载并读取应用信息", systemImage: "arrow.down.circle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(model.busy || model.directURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Text("只接受 .dmg / .zip / .tar.gz / .iso 的 https 直链；下载后会计算 SHA-256 并读取 Info.plist。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            if model.busy, model.mode == .directUrl {
+                HStack(spacing: 8) {
+                    ProgressView(value: model.downloadProgress ?? 0)
+                    Text(String(Int((model.downloadProgress ?? 0) * 100)) + "%")
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    Button("取消") { model.cancelDownload() }
+                        .controlSize(.mini)
+                }
+            }
         }
     }
 }
@@ -266,6 +302,8 @@ private struct AssetPane: View {
             VStack(alignment: .leading, spacing: 16) {
                 if model.mode == .github {
                     assetsSection
+                } else if model.mode == .directUrl {
+                    directURLSection
                 } else {
                     localSection
                 }
@@ -334,6 +372,45 @@ private struct AssetPane: View {
         }
     }
 
+
+    private var directURLSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("下载链接").font(.headline)
+            if model.directURLText.isEmpty {
+                Text("在左栏粘贴应用安装包的 https 深链，然后点“下载并读取应用信息”。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(model.directURLText)
+                    .font(.caption)
+                    .textSelection(.enabled)
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+            }
+            if let inspected = model.inspected, model.mode == .directUrl {
+                Divider()
+                LabeledContent("应用", value: inspected.bundleName)
+                if let bundleId = inspected.bundleId {
+                    LabeledContent("bundleId", value: bundleId)
+                }
+                LabeledContent("版本", value: inspected.shortVersion ?? inspected.bundleVersion ?? "—")
+                LabeledContent("架构", value: inspected.architecture?.rawValue ?? "未检测")
+                LabeledContent("format", value: model.fields.format.rawValue)
+                if (model.fields.size ?? 0) > 0 {
+                    LabeledContent("大小", value: ByteCountFormatter.string(fromByteCount: model.fields.size ?? 0, countStyle: .file))
+                }
+                if !model.fields.sha256.isEmpty {
+                    Text(model.fields.sha256)
+                        .font(.caption2)
+                        .monospaced()
+                        .textSelection(.enabled)
+                }
+            }
+            if let error = model.errorMessage, model.mode == .directUrl {
+                Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+            }
+        }
+    }
     private var localSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("本地应用").font(.headline)

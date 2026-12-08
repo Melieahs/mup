@@ -175,7 +175,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     } else if (head === 'version') {
       mode = 'version';
       if (positionals.length > 1) usage('unexpected argument "' + positionals[1] + '" after version');
-    } else if (head === 'app' || head === 'github') {
+    } else if (head === 'app' || head === 'github' || head === 'url') {
       mode = head;
       input = positionals[1];
       if (input === undefined) usage('missing input for ' + head + ' mode');
@@ -206,6 +206,13 @@ export function parseArgs(argv: string[]): ParsedArgs {
   if (mode === 'github') {
     if (options.url !== undefined) usage('--url is only valid in app mode');
     if (options.sha256 !== undefined) usage('--sha256 is only valid in app mode');
+    if (options.archive !== undefined) usage('--archive is only valid in app mode');
+  }
+  if (mode === 'url') {
+    if (options.url !== undefined) usage('url mode takes the link as its argument; --url is only valid in app mode');
+    if (options.tag !== undefined) usage('--tag is only valid in github mode');
+    if (options.assetPattern !== undefined) usage('--asset is only valid in github mode');
+    if (options.noInspect) usage('--no-inspect is only valid in github mode');
     if (options.archive !== undefined) usage('--archive is only valid in app mode');
   }
   if (options.out !== undefined && options.submit !== undefined) {

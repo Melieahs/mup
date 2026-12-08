@@ -107,6 +107,7 @@ mup 主程序只消费 manifest，不生成 manifest。现有生成路径只有�
 mup-gen <github-input> [options]
 mup-gen github <github-input> [options]
 mup-gen app <path/to/Foo.app> --url <https-url> [options]
+mup-gen url <https-artifact-url> [options]
 mup-gen help
 mup-gen version
 ```
@@ -117,7 +118,7 @@ mup-gen version
 
 与主程序 `src/cli/parser.ts` 保持一致的语义，但独立实现（mup-gen 不 import CLI 层）：
 
-1. 第一个非选项 token 决定子命令：`github`、`app`、`help`、`version`；其余视为 github 输入（裸形态）。
+1. 第一个非选项 token 决定子命令：`github`、`app`、`url`、`help`、`version`；其余视为 github 输入（裸形态）。
 2. 选项可出现在位置参数之前或之后；`--flag value` 与 `--flag=value` 等价。
 3. 未知选项、缺少必需值、多余位置参数 → 退出 2，不猜测。
 4. `--` 之后的 token 一律视为位置参数。
@@ -141,19 +142,19 @@ mup-gen version
 | --- | --- | --- | --- | --- |
 | `--tag <tag>` | 字符串 | release 页面/直链中解析到的 tag，否则 latest | github | 指定 release tag；不存在 → 3 |
 | `--asset <regex>` | ECMAScript 正则（不区分大小写） | 无 | github | 在候选资产名上筛选；非法正则 → 2；无匹配 → 3 |
-| `--arch <arch>` | `x86_64` / `arm64` / `universal` | 当前主机架构 | github、app | 目标架构偏好；inspect 后以 lipo 实测为准（§4.3、§5.3） |
-| `--id <id>` | `^[a-z0-9][a-z0-9._-]*$` | 按 §6.1 规范化 | github、app | 覆盖生成的包 id；非法 → 2 |
-| `--out <dir>` | 目录路径 | `.` | github、app | 输出根目录；写入 `<out>/manifests/<id>.json`（§9.1） |
+| `--arch <arch>` | `x86_64` / `arm64` / `universal` | 当前主机架构 | github、app、url | 目标架构偏好；inspect 后以 lipo 实测为准（§4.3、§5.3） |
+| `--id <id>` | `^[a-z0-9][a-z0-9._-]*$` | 按 §6.1 规范化 | github、app、url | 覆盖生成的包 id；非法 → 2 |
+| `--out <dir>` | 目录路径 | `.` | github、app、url | 输出根目录；写入 `<out>/manifests/<id>.json`（§9.1） |
 | `--no-inspect` | 无 | false | github | 跳过下载与解包；version 取 tag；bundleId/bundleName 降级（§4.6） |
 | `--url <https-url>` | https URL | 无（必填） | app | artifact 下载地址；http → 7，非 https/file 方案 → 2 |
-| `--sha256 <hex>` | 64 位小写 hex | 无 | app | 显式 sha256；格式错 → 2；与 `--archive` 冲突 → 1 |
+| `--sha256 <hex>` | 64 位小写 hex | 无 | app、url | 显式 sha256；app 模式直接写入，url 模式作为下载校验期望值；格式错 → 2；与 `--archive` 冲突 → 1 |
 | `--archive <zip-path>` | 绝对或相对路径 | 无 | app | 把 `.app` 打包成 zip、计算 sha256 与 size，写入该路径（§5.4） |
-| `--format <dmg\|zip\|tar\|iso>` | dmg / zip / tar / iso | 按 `--url` 后缀推断 | app | 覆盖 artifact.format；与 `--archive` 同用时必须是 zip；与 url 后缀不一致时以本选项为准（§5.6） |
-| `--submit <repo-root>` | mup-packages 克隆根（含 `source/index.json`） | 无 | github、app | 写入 `<repo-root>/manual/` 并打印 git 命令，不自动提交（§10）；与 `--out` 互斥 |
-| `--bundle-id <id>` | 字符串 | 从 Info.plist 读 | github、app | 覆盖 bundleId（`--no-inspect` 或 Info.plist 缺失时） |
-| `--bundle-name <Foo.app>` | 以 `.app` 结尾 | 从 .app 目录名读 | github、app | 覆盖 bundleName / install.target 的缺省值 |
-| `--force` | 无 | false | github、app | 允许覆盖已存在的 `--archive` 目标文件，以及 `--submit` 下 `manual/` 中同 id 的 manifest、`--push` 下发往远端的同 id manifest（缺省拒绝，见 §5.4、§10.3、§10.7） |
-| `--push <owner/repo>` | `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` | 无 | github、app | 直接以 GitHub API 提交到该仓库的 `--push-branch`（不 clone、不开 PR），见 §10.7 |
+| `--format <dmg\|zip\|tar\|iso>` | dmg / zip / tar / iso | app 按 `--url` 后缀推断；url 按链接后缀推断 | app、url | 覆盖 artifact.format；与 `--archive` 同用时必须是 zip；与 url 后缀不一致时以本选项为准（§5.6） |
+| `--submit <repo-root>` | mup-packages 克隆根（含 `source/index.json`） | 无 | github、app、url | 写入 `<repo-root>/manual/` 并打印 git 命令，不自动提交（§10）；与 `--out` 互斥 |
+| `--bundle-id <id>` | 字符串 | 从 Info.plist 读 | github、app、url | 覆盖 bundleId（`--no-inspect` 或 Info.plist 缺失时） |
+| `--bundle-name <Foo.app>` | 以 `.app` 结尾 | 从 .app 目录名读 | github、app、url | 覆盖 bundleName / install.target 的缺省值 |
+| `--force` | 无 | false | github、app、url | 允许覆盖已存在的 `--archive` 目标文件，以及 `--submit` 下 `manual/` 中同 id 的 manifest、`--push` 下发往远端的同 id manifest（缺省拒绝，见 §5.4、§10.3、§10.7） |
+| `--push <owner/repo>` | `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` | 无 | github、app、url | 直接以 GitHub API 提交到该仓库的 `--push-branch`（不 clone、不开 PR），见 §10.7 |
 | `--push-dir <dir>` | 仓库内相对目录 | `manifests` | 配合 `--push` | manifest 落点；`<dir>/../index.json` 作为索引文件（`--no-index` 可关闭索引更新） |
 | `--push-branch <branch>` | 分支名 | `main` | 配合 `--push` | 目标分支；不存在 → 3 |
 | `--no-index` | 无 | false | 配合 `--push` | 只提交 manifest，不改写索引（索引由仓库 workflow 重建时使用） |
@@ -161,8 +162,10 @@ mup-gen version
 ### 3.5 模式互斥
 
 - `--no-inspect` 与 `--asset` 可同时使用；`--no-inspect` 与 `--bundle-name` 强烈建议同用（§4.6）。
-- `--tag` 只能用于 github 模式；在 app 模式出现 → 2。
-- `--url`、`--sha256`、`--archive`、`--format` 只能用于 app 模式；在 github 模式出现 → 2。
+- `--tag` 只能用于 github 模式；在 app、url 模式出现 → 2。
+- `--asset`、`--no-inspect` 只能用于 github 模式；在 app、url 模式出现 → 2。
+- `--url`、`--archive` 只能用于 app 模式；在 github、url 模式出现 → 2（url 模式把链接作为位置参数）。
+- `--sha256`、`--format` 可用于 app 与 url 模式；在 github 模式出现 → 2。
 - `--format` 与 `--archive` 同用时必须是 `zip`（打包产物就是 zip），否则 → 2。
 - `--arch universal` 在 app 模式下要求 lipo 实测为 universal，否则 7（§5.3）。
 - `--push` 与 `--submit`、`--out` 三者互斥：同时给出任意两个 → 2。不给 `--push` 时 `--push-dir`/`--push-branch`/`--no-index` 出现 → 2。
@@ -518,6 +521,60 @@ mup-gen app <path/to/Foo.app> --url <https-url> [options]
     "convertedAt": "2026-12-07T00:00:00.000Z",
     "sourceRepo": "local-app"
   }
+}
+```
+
+## 5B. 下载链接模式（`mup-gen url`）
+
+【目标】只给一个 https 下载链接，不进 GitHub API、不做本地准备，直接产出该 artifact 的完整 manifest。
+
+### 5B.1 语法
+
+```
+mup-gen url <https-artifact-url> [options]
+```
+
+`<https-artifact-url>` 是应用安装包的直链（`.dmg` / `.zip` / `.tar.gz` / `.tgz` / `.tar` / `.iso`）。链接可以带 query（签名参数），manifest 中保留完整链接。
+
+### 5B.2 流程
+
+1. 校验链接：非 https → 2；http 明文 → 7；`.pkg` 链接或 `--format pkg` → 7（pkg 不受支持）。
+2. 推断容器格式（与 §5.6 同一算法）：按 pathname 后缀；识别不到时用 `--format`；仍无法确定 → 2 并提示用 `--format`。
+3. 下载到临时目录 `artifact.<ext>`（600s 超时）：非 2xx、空文件、网络错误 → 4；给出 `--sha256` 时作为期望值，不匹配 → 4。
+4. 超过 `--max-download-mb`（默认 500）→ 4，不会部分写入 manifest。
+5. 计算 SHA-256，解包并读取 Info.plist；架构以 lipo 实测为准（`--arch` 只是偏好，见 §5.3）。
+6. 组 manifest：`upstream.source = "direct-url"`、`upstream.ref = host + path`（丢弃 query，避免签名参数过期）、`upstream.url = 完整链接`；`provenance.sourceRepo = "direct-url"`；其余字段映射同 §7。
+7. 输出、提交与直推路径与其它模式一致：`--out` / `--submit` / `--push`（§9、§10）。
+
+### 5B.3 与其它模式的区别
+
+- 不调用 GitHub API：`--tag`、`--asset`、`--no-inspect` 在此模式出现 → 2。
+- 不需要 `--archive`：artifact 已经下载；`--archive` 在此模式出现 → 2。
+- id 默认取链接文件名去扩展名后按 §6.1 规范化；文件名不可用时需要 `--id`，否则 → 1。
+- 失败时临时目录保留（便于重试），成功或 dry-run 结束后清理。
+
+### 5B.4 示例
+
+```text
+$ mup-gen url https://downloads.example.com/apps/Demo-1.2.3.dmg --id demo
+Downloaded Demo-1.2.3.dmg (3.4 MB)
+Inspected Demo.app: com.example.demo 1.2.3 (universal)
+wrote manifests/demo.json
+```
+
+manifest 中与其它模式不同的部分：
+
+```json
+"upstream": {
+  "source": "direct-url",
+  "ref": "downloads.example.com/apps/Demo-1.2.3.dmg",
+  "url": "https://downloads.example.com/apps/Demo-1.2.3.dmg",
+  "syncedAt": "2026-12-09T00:00:00.000Z"
+},
+"provenance": {
+  "converter": { "name": "mup-gen", "version": "0.2.5", "protocol": 1 },
+  "convertedAt": "2026-12-09T00:00:00.000Z",
+  "sourceRepo": "direct-url"
 }
 ```
 

@@ -223,22 +223,23 @@ gui/
 
 | 区域 | 宽度 | 内容 | 可折叠 |
 | --- | --- | --- | --- |
-| 左栏「来源」 | 300 pt 固定 | 输入区（三种入口）+ 来源摘要 | 否 |
+| 左栏「来源」 | 300 pt 固定 | 输入区（四种入口：GitHub / 本地 .app / 下载链接）+ 来源摘要 | 否 |
 | 中栏「资产与字段」 | 自适应 ≥ 380 pt | 资产列表 + 字段编辑器 | 资产列表可折叠 |
 | 右栏「预览」 | 自适应 ≥ 360 pt | 校验横幅 + JSON 预览 | 可折叠（⌥⌘P） |
 | 底部状态条 | 高 28 pt | 状态文本、进度、错误入口、主操作按钮 | 否 |
 
 【必须】窗口缩放时中栏优先收缩；三栏均不可完全隐藏左栏（输入永远是起点）。
 
-### 4.2 三种输入
+### 4.2 四种输入
 
 | 编号 | 入口 | 接受 | 成功 | 失败提示 |
 | --- | --- | --- | --- | --- |
 | I1 | 拖放 `.app` 到左侧投放区（全窗口也接受拖放） | 单个 `.app` bundle | 立即本地解析（S3） | 多个 → E2；非 `.app` → E1；符号链接 → 解析真实路径后按真实类型判断 |
 | I2 | 「选择 .app…」按钮（⌘O） | `NSOpenPanel`，`canChooseDirectories = true`、`allowedContentTypes = [.applicationBundle]` | 同 I1 | 取消不报错，保持原状态 |
 | I3 | 粘贴 GitHub URL / `owner/repo` 简写到输入框，按「解析」或回车 | 见 §4.3 | 进入 S2 拉取资产 | 无法识别 → E3；网络 → E11 |
+| I4 | 左栏「下载链接」输入框粘贴 https 直链，按「下载并读取应用信息」或回车（§4.10） | `.dmg` / `.zip` / `.tar.gz` / `.iso` 的 https 直链 | 下载、算 SHA-256、解包解析（S3） | 非 https → E21；pkg → E22；格式无法识别 → E23；下载/网络 → E11 |
 
-【必须】三种入口互斥：接受新输入时，若当前草稿未保存且用户已修改字段，弹确认「放弃当前草稿？」（E21 确认框）；未修改则直接切换。
+【必须】四种入口互斥：接受新输入时，若当前草稿未保存且用户已修改字段，弹确认「放弃当前草稿？」（E21 确认框）；未修改则直接切换。
 
 【应当】拖放时显示高亮投放区；拖入 `.dmg`、`.zip` 时提示「请先解压或直接选择其中的 .app」（E4）。
 
@@ -251,7 +252,7 @@ gui/
 | Release 页面 | `https://github.com/owner/repo/releases/tag/v1.2.3` | repo + tag=`v1.2.3` |
 | Release 页面（latest） | `https://github.com/owner/repo/releases/latest` | repo + latest |
 | 资产直链 | `https://github.com/owner/repo/releases/download/v1.2.3/Foo.dmg` | repo + tag + 预选资产文件名 `Foo.dmg` |
-| 非 GitHub URL | `https://example.com/Foo.dmg` | **不做**（见 §17 Q2）；提示请用本地 app 模式 |
+| 非 GitHub URL | `https://example.com/Foo.dmg` | 不是 GitHub 输入；切到「下载链接」模式（§4.10）粘贴即可 |
 | 含查询串/锚点 | `...?download=1#x` | 截断 query 与 fragment 后按上表识别 |
 | 带 `.git` 后缀 | `https://github.com/owner/repo.git` | 去后缀后识别 |
 
@@ -350,6 +351,22 @@ gui/
 4. 成功后刷新列表并显示 commit URL。
 
 边界：只删 manifest 与索引条目，不动其他文件、不改分支保护；删除必须经确认；token 要求同 §4.8。
+
+### 4.10 下载链接模式（直链）
+
+左栏分段控件第三项「下载链接」（`InputMode.directUrl`）：只粘贴一个 https 安装包直链，由 mup-gen 自己下载、识别容器、计算 SHA-256，不经过 GitHub API。
+
+流程【必须】：
+
+1. 输入框接受 https 链接；空输入或非法 URL → E21「只支持 https 链接」；http 明文不下载。
+2. 格式推断：按链接 pathname 后缀（`.dmg` / `.zip` / `.tar.gz` / `.tgz` / `.tar` / `.iso`）；识别不到时使用用户在字段中手选且来源为「用户」的 format；仍无法确定 → E23 并提示先在字段里选 format。`.pkg` → E22。
+3. 点「下载并读取应用信息」→ 复用 `AssetDownloader`（600s 超时、`maxDownloadMB` 上限）与 `ArchiveInspector`；按钮下方显示进度与「取消」（取消文案「已取消下载」，E19）。
+4. 成功后写字段：url（来源 url）、format（来源 url）、size、sha256（来源「计算」）、bundleName / bundleId / vendor / name / version / os.min / arch / strategy（来源 plist）；用户已手改的字段不覆盖。id 默认取链接文件名去扩展名后按 §9.1 的规范化算法生成（用户改过则保留）。
+5. manifest 的 upstream：`source = "direct-url"`、`ref = host + path`（丢弃 query，签名参数会过期）、`url = 完整链接`；`provenance.sourceRepo = "direct-url"`；homepage 留空。详见 `manifest-generator.md` §5B。
+6. 中栏结果区显示应用名、bundleId、版本、架构、format、大小与 SHA-256；失败显示完整错误信息。
+7. 下载失败时临时目录保留，路径写进错误信息，便于重试与诊断。
+
+边界：直链模式产出的 manifest 与其它模式走同一套保存 / 提交 PR / 直接导入源仓库流程（§4.8、§4.9）；不额外写入任何"来源"标记以外的状态。
 
 ## 5. 状态机
 
@@ -1327,6 +1344,7 @@ mup-gen.app/
 
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
+| v0.3.5 | 2026-12-09 | 新增 §4.10 下载链接模式（输入分段第三项：只给 https 直链，自动下载、计算 SHA-256、读 Info.plist 并生成 manifest）；§4.2 输入由三种变四种；§4.3 非 GitHub 直链改为走下载链接模式 | captain |
 | v0.3 | 2026-12-08 | 新增 §4.8 直接导入到源仓库（GUI 内一次 commit 直推可配置仓库/分支/目录，预检状态 new/overwrite/equivalent/conflict）；Q6 拆分为 PR 通道固定目标 + 直接导入可配置 | captain |
 | v0.3.2 | 2026-12-08 | format 改为可编辑下拉并按 url 后缀推断（本地模式不再恒为 zip）；url 变化时若用户未手改 format 则跟随推断；新增 L13 校验（format 与 url 后缀不一致时警告，避免生成「声明 zip、实际下载 dmg」的 manifest 使安装时报 failed to unpack） | captain |
 | v0.3.1 | 2026-12-08 | 新增 §4.9 源包管理（列出并删除源仓库中的 manifest，删除时同步移除 index 条目）；自动 id 改为只用仓库名（不再拼接 owner） | captain |

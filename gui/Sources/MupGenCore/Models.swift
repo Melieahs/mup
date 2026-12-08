@@ -6,6 +6,7 @@ import Foundation
 public enum InputMode: String, Sendable, CaseIterable, Identifiable {
     case github
     case localApp
+    case directUrl
 
     public var id: String { rawValue }
 
@@ -13,6 +14,16 @@ public enum InputMode: String, Sendable, CaseIterable, Identifiable {
         switch self {
         case .github: return "GitHub Release"
         case .localApp: return "本地 .app"
+        case .directUrl: return "下载链接"
+        }
+    }
+
+    /// 模式说明，显示在输入区顶部。
+    public var subtitle: String {
+        switch self {
+        case .github: return "从 GitHub 仓库的 Release 资产生成 manifest。"
+        case .localApp: return "从本地 .app 生成 manifest，需要同时填写下载地址。"
+        case .directUrl: return "给一个 https 下载链接，自动下载、识别应用并生成 manifest。"
         }
     }
 }
@@ -138,11 +149,13 @@ public enum UpdateStrategy: String, Sendable, CaseIterable, Identifiable {
 public enum ManifestOrigin: Sendable, Equatable {
     case github(repo: String, tag: String, commit: String?)
     case localApp(name: String)
+    case directUrl(url: String)
 
     public var upstreamSource: String {
         switch self {
         case .github: return "github"
         case .localApp: return "local-app"
+        case .directUrl: return "direct-url"
         }
     }
 
@@ -150,6 +163,7 @@ public enum ManifestOrigin: Sendable, Equatable {
         switch self {
         case .github(let repo, _, _): return repo
         case .localApp(let name): return name
+        case .directUrl(let url): return ManifestOrigin.urlRef(url)
         }
     }
 
@@ -157,7 +171,14 @@ public enum ManifestOrigin: Sendable, Equatable {
         switch self {
         case .github(let repo, _, _): return "github:" + repo
         case .localApp: return "local-app"
+        case .directUrl: return "direct-url"
         }
+    }
+
+    /// 下载链接作为上游标识：host + path，丢弃 query（签名参数会过期）。
+    static func urlRef(_ raw: String) -> String {
+        guard let url = URL(string: raw), let host = url.host, !host.isEmpty else { return raw }
+        return host + url.path
     }
 }
 

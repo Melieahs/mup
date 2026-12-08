@@ -14,7 +14,7 @@ import {
   cleanDescription, escapeRegExp, inferBundleName, normalizeMinOs, requireVersion, stripTag,
   titleCaseRepo, vendorFromBundleId, versionFromTag,
 } from './naming.js';
-import { appId, githubId } from './id.js';
+import { appId, githubId, normalizeId } from './id.js';
 import type { GenDeps, GenOptions, GenResult, InspectedBundle, ReleaseAsset, ReleaseInfo } from './types.js';
 
 interface BuildInput {
@@ -24,7 +24,7 @@ interface BuildInput {
   description?: string;
   homepage?: string;
   vendor?: string;
-  source: 'github' | 'local-app';
+  source: 'github' | 'local-app' | 'direct-url';
   ref: string;
   upstreamUrl?: string;
   syncedAt: string;
@@ -82,7 +82,7 @@ function buildManifest(input: BuildInput): Manifest {
   manifest.provenance = {
     converter: { name: 'mup-gen', version: input.toolVersion, protocol: 1 },
     convertedAt: input.convertedAt,
-    sourceRepo: input.source === 'github' ? 'github:' + input.ref : 'local-app',
+    sourceRepo: input.source === 'github' ? 'github:' + input.ref : input.source === 'direct-url' ? 'direct-url' : 'local-app',
   };
   return manifest;
 }
@@ -296,12 +296,15 @@ export async function generateGithub(rawInput: string, opts: GenOptions, deps: G
   }
 }
 
-function formatFromUrl(raw: string): { format: 'dmg' | 'zip' | 'tar' | 'iso'; url: string } {
+function formatFromUrl(
+  raw: string,
+  fallback?: 'dmg' | 'zip' | 'tar' | 'iso',
+): { format: 'dmg' | 'zip' | 'tar' | 'iso'; url: string } {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new MupError(EXIT.USAGE, 'invalid --url: ' + raw);
+    throw new MupError(EXIT.USAGE, 'invalid artifact URL: ' + raw);
   }
   if (url.protocol === 'http:') {
     throw new MupError(EXIT.UNSUPPORTED, 'refusing insecure http artifact URL', {
@@ -315,13 +318,42 @@ function formatFromUrl(raw: string): { format: 'dmg' | 'zip' | 'tar' | 'iso'; ur
   if (pathname.endsWith('.pkg')) {
     throw new MupError(EXIT.UNSUPPORTED, 'pkg artifacts are not supported (N3)');
   }
-  const format = formatOf(pathname);
-  if (format === null || format === 'pkg') {
+  const named = formatOf(pathname);
+  if (named === 'pkg') {
+    throw new MupError(EXIT.UNSUPPORTED, 'pkg artifacts are not supported (N3)');
+  }
+  if (named === null) {
+    if (fallback !== undefined) return { format: fallback, url: raw };
     throw new MupError(EXIT.USAGE, 'cannot infer the artifact format from ' + raw, {
-      hint: 'use a .dmg/.zip/.tar.gz URL or pass --archive <file>.zip',
+      hint: 'use a .dmg/.zip/.tar.gz URL or pass --format dmg|zip|tar|iso',
     });
   }
-  return { format, url: raw };
+  return { format: named, url: raw };
+}
+
+/** File name in the URL path (decoded); empty when the URL has no path. */
+function urlFileName(raw: string): string {
+  try {
+    const url = new URL(raw);
+    const last = url.pathname.split('/').filter((part) => part.length > 0).pop() ?? '';
+    return decodeURIComponent(last);
+  } catch {
+    return '';
+  }
+}
+
+function extensionFor(format: 'dmg' | 'zip' | 'tar' | 'iso'): string {
+  return format === 'tar' ? 'tar.gz' : format;
+}
+
+/** Ref kept in upstream.ref: host + path, without query or fragment. */
+function urlRef(raw: string): string {
+  try {
+    const url = new URL(raw);
+    return url.host + url.pathname;
+  } catch {
+    return raw;
+  }
 }
 
 function packApp(appPath: string, archive: string, force: boolean, run: GenDeps['run']): void {
@@ -411,4 +443,72 @@ export async function generateApp(appPath: string, opts: GenOptions, deps: GenDe
   return genResult(manifest, warnings, emitted);
 }
 
+/**
+ * url mode: download a direct https artifact, inspect the bundle inside it and
+ * generate the manifest from what the artifact actually contains.
+ */
+export async function generateUrl(rawUrl: string, opts: GenOptions, deps: GenDeps, warnings: string[]): Promise<GenResult> {
+  const parsed = formatFromUrl(rawUrl, opts.format);
+  const format = opts.format ?? parsed.format;
+  const fileName = urlFileName(rawUrl);
+  const idBase = fileName.replace(/\.(?:dmg|zip|tar\.gz|tgz|tar|iso)$/i, '');
+  const work = mkdtempSync(join(tmpdir(), 'mup-gen-url-'));
+  try {
+    const archive = join(work, 'artifact.' + extensionFor(format));
+    await acquireArtifact(rawUrl, archive, {
+      id: opts.id,
+      timeoutMs: 600_000,
+      expectedSha256: opts.sha256,
+    });
+    if (opts.sha256 !== undefined) {
+      await verifySha256(archive, opts.sha256, { id: opts.id });
+    }
+    const size = statSync(archive).size;
+    if (size > opts.maxDownloadMb * 1024 * 1024) {
+      throw new MupError(EXIT.VERIFY, 'asset is larger than --max-download-mb (' + opts.maxDownloadMb + ' MB)', {
+        hint: 'raise --max-download-mb if this download is expected',
+      });
+    }
+    const actualSha = await sha256File(archive);
+    const bundle = inspectArchive(archive, format, join(work, 'work'), deps.run);
+    assertArchMatches(bundle.archs, opts.arch ?? deps.hostArch, opts.archExplicit);
+    const manifestArch: Arch = bundle.archs.length === 1 ? bundle.archs[0] : 'universal';
+    const version = requireVersion(bundle.shortVersion ?? bundle.bundleVersion, 'Info.plist');
+    const bundleId = opts.bundleId ?? bundle.bundleId;
+    const fallbackName = bundle.bundleName?.replace(/\.app$/i, '') ?? fileName;
+    const id = opts.id ?? normalizeId(idBase.length > 0 ? idBase : fallbackName);
+    if (id.length === 0) {
+      throw new MupError(EXIT.RUNTIME, 'cannot derive a package id from the URL; pass --id', {
+        reason: 'the URL path does not end in a usable file name',
+      });
+    }
+    const manifest = buildManifest({
+      id,
+      name: bundle.displayName ?? bundle.bundleName?.replace(/\.app$/i, '') ?? id,
+      version,
+      vendor: vendorFromBundleId(bundleId),
+      source: 'direct-url',
+      ref: urlRef(rawUrl),
+      upstreamUrl: rawUrl,
+      syncedAt: deps.now,
+      minOs: normalizeMinOs(bundle.minOs),
+      arch: manifestArch,
+      format,
+      url: rawUrl,
+      sha256: actualSha,
+      size,
+      bundleId,
+      bundleName: opts.bundleName ?? bundle.bundleName ?? 'Application.app',
+      strategy: bundle.sparkle ? 'self' : 'managed',
+      notes: notesForBundle(bundle, false, false),
+      convertedAt: deps.now,
+      toolVersion: deps.version,
+    });
+    const emitted = emitManifest(manifest, { out: opts.out, submit: opts.submit, id: manifest.id, dryRun: opts.dryRun, force: opts.force }, deps);
+    warnings.push(...emitted.warnings);
+    return genResult(manifest, warnings, emitted);
+  } finally {
+    rmRf(work);
+  }
+}
 export type { BuildInput };

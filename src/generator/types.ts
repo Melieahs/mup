@@ -1,7 +1,7 @@
 import type { Arch, ArtifactFormat, Manifest } from '../types.js';
 import type { CmdResult } from '../platform/exec.js';
 
-export type GenMode = 'github' | 'app' | 'help' | 'version';
+export type GenMode = 'github' | 'app' | 'url' | 'help' | 'version';
 
 export interface GenOptions {
   json: boolean;
@@ -42,7 +42,7 @@ export interface GenOptions {
 
 export interface ParsedArgs {
   mode: GenMode;
-  /** GitHub input, or the local .app path for app mode. */
+  /** GitHub input, the local .app path for app mode, or the artifact URL for url mode. */
   input?: string;
   options: GenOptions;
   help: boolean;

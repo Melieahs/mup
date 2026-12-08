@@ -8,6 +8,7 @@ final class GeneratorViewModel: ObservableObject {
     @Published var mode: InputMode = .github
     @Published var githubText = ""
     @Published var localAppURL: URL?
+    @Published var directURLText = ""
     @Published var repo: RepoInfo?
     @Published var release: ReleaseInfo?
     @Published var candidates: [AssetCandidate] = []
@@ -86,6 +87,9 @@ final class GeneratorViewModel: ObservableObject {
     var origin: ManifestOrigin {
         if mode == .github, let repo {
             return .github(repo: repo.fullName, tag: release?.tagName ?? "", commit: nil)
+        }
+        if mode == .directUrl {
+            return .directUrl(url: fields.url)
         }
         let name = fields.bundleName.isEmpty ? (localAppURL?.lastPathComponent ?? "local.app") : fields.bundleName
         return .localApp(name: name)
@@ -223,6 +227,127 @@ final class GeneratorViewModel: ObservableObject {
             return
         }
         loadLocalApp(urls[0])
+    }
+
+    // MARK: - 下载链接
+
+    /// 从单个 https 下载链接生成 manifest：下载 → 校验 SHA-256 → 解包读 Info.plist。
+    func loadDirectURL() {
+        let raw = directURLText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else {
+            present(MupGenError(code: "E20", message: "请输入 https 下载链接"))
+            return
+        }
+        guard let url = URL(string: raw), url.scheme?.lowercased() == "https", url.host != nil else {
+            present(MupGenError(code: "E21", message: "只支持 https 链接（http 明文下载不被允许）"))
+            return
+        }
+        let inferred = ArtifactFormat.fromURL(raw)
+        let supported: [ArtifactFormat] = [.dmg, .zip, .tar, .iso]
+        let format: ArtifactFormat
+        if let inferred, supported.contains(inferred) {
+            format = inferred
+        } else if sources[.format] == .user, supported.contains(fields.format) {
+            format = fields.format
+        } else if let inferred, inferred == .pkg {
+            present(MupGenError(code: "E22", message: "pkg 安装包不受支持；请改用 dmg、zip、tar.gz 或 iso"))
+            return
+        } else {
+            present(MupGenError(code: "E23", message: "无法从链接识别容器格式（需要 .dmg/.zip/.tar.gz/.iso）；可在 manifest 字段里手动选择 format 后重试"))
+            return
+        }
+
+        // 上一次输入（GitHub / 本地 .app）的字段与检查结果不应带进直链结果。
+        fields = GenFields()
+        sources = [:]
+        inspected = nil
+        unchecked = true
+
+        currentTask?.cancel()
+        generation += 1
+        let current = generation
+        busy = true
+        downloadProgress = 0
+        errorMessage = nil
+        dryRun = nil
+        saveBlocked = false
+        mode = .directUrl
+        repo = nil
+        release = nil
+        candidates = []
+        selectedAssetID = nil
+        localAppURL = nil
+        statusText = "正在下载 " + (url.lastPathComponent.isEmpty ? raw : url.lastPathComponent) + "…"
+
+        let work = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mup-gen", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        } catch {
+            present(error)
+            busy = false
+            return
+        }
+        let suffix: String
+        switch format {
+        case .dmg: suffix = "dmg"
+        case .tar: suffix = "tar.gz"
+        case .iso: suffix = "iso"
+        default: suffix = "zip"
+        }
+        let destination = work.appendingPathComponent("artifact." + suffix)
+        let downloader = AssetDownloader()
+        self.downloader = downloader
+        let limit = Int64(maxDownloadMB) * 1024 * 1024
+
+        currentTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await downloader.download(
+                    from: url,
+                    to: destination,
+                    expectedSHA256: nil,
+                    maxBytes: limit,
+                    progress: { [weak self] value in
+                        Task { @MainActor [weak self] in
+                            guard let self, current == self.generation else { return }
+                            self.downloadProgress = value
+                            self.statusText = "正在下载" + String(Int(value * 100)) + "%"
+                        }
+                    }
+                )
+                guard current == self.generation else { return }
+                self.statusText = "正在校验 SHA-256…"
+                let sha = try Sha256.hash(fileURL: destination)
+                var size: Int64 = 0
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: destination.path),
+                   let number = attrs[.size] as? NSNumber {
+                    size = number.int64Value
+                }
+                self.statusText = "正在解包并读取 Info.plist…"
+                let bundle = try ArchiveInspector.inspect(archive: destination, format: format, workDir: work)
+                guard current == self.generation else { return }
+                self.applyDirectInspection(bundle, sha256: sha, url: raw, format: format, size: size)
+                try? FileManager.default.removeItem(at: work)
+                self.downloadProgress = nil
+                self.busy = false
+                self.downloader = nil
+            } catch {
+                guard current == self.generation else { return }
+                var message = self.describe(error)
+                if let genError = error as? MupGenError, genError.code == "E19" {
+                    message = "已取消下载"
+                } else {
+                    message += "（临时文件保留在 " + work.path + "）"
+                }
+                self.errorMessage = message
+                self.statusText = "检查失败"
+                self.downloadProgress = nil
+                self.busy = false
+                self.downloader = nil
+            }
+        }
     }
 
     // MARK: - 资产
@@ -780,6 +905,58 @@ final class GeneratorViewModel: ObservableObject {
         statusText = "检查完成：" + bundle.bundleName + " " + (bundle.shortVersion ?? "")
     }
 
+
+    /// 直链模式的检查结果落位：链接与容器信息来自下载，其余字段从 Info.plist 填充（用户已编辑的除外）。
+    private func applyDirectInspection(_ bundle: InspectedBundle, sha256: String, url: String, format: ArtifactFormat, size: Int64) {
+        mode = .directUrl
+        inspected = bundle
+        fields.url = url
+        sources[.url] = .url
+        fields.format = format
+        sources[.format] = .url
+        fields.size = size
+        fields.sha256 = sha256
+        sources[.sha256] = .calculated
+        fields.bundleName = bundle.bundleName
+        sources[.bundleName] = .plist
+        if let bundleId = bundle.bundleId, !bundleId.isEmpty {
+            fields.bundleId = bundleId
+            sources[.bundleId] = .plist
+            if sources[.vendor] != .user, let first = bundleId.split(separator: ".").first {
+                fields.vendor = String(first)
+                sources[.vendor] = .plist
+            }
+        }
+        if sources[.name] != .user {
+            fields.name = bundle.displayName ?? bundle.bundleName.replacingOccurrences(of: ".app", with: "")
+            sources[.name] = .plist
+        }
+        if sources[.version] != .user {
+            fields.version = bundle.shortVersion ?? bundle.bundleVersion ?? ""
+            sources[.version] = .plist
+        }
+        if sources[.minOS] != .user, let minOS = bundle.minimumSystemVersion {
+            fields.minOS = minOS
+            sources[.minOS] = .plist
+        }
+        if sources[.arch] != .user, let arch = bundle.architecture {
+            fields.arch = arch.rawValue
+            sources[.arch] = .plist
+        }
+        if sources[.strategy] != .user {
+            fields.strategy = bundle.sparkleFeedURL == nil ? "managed" : "self"
+            sources[.strategy] = .plist
+        }
+        if sources[.id] != .user, fields.id.isEmpty,
+           let name = URL(string: url)?.deletingPathExtension().lastPathComponent, !name.isEmpty {
+            fields.id = IDNormalizer.normalize(name)
+            sources[.id] = .url
+        }
+        unchecked = bundle.architectures.isEmpty
+        generatedAt = Date()
+        dryRun = nil
+        statusText = "检查完成：" + bundle.bundleName + " " + (bundle.shortVersion ?? "")
+    }
     private func present(_ error: Error) {
         errorMessage = describe(error)
         statusText = "操作失败"

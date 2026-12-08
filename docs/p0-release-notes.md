@@ -553,3 +553,13 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - 修复：`DirectImportPanel` 在预检状态为 `conflict` 或 `overwrite` 时直接渲染勾选框「覆盖已有 manifest（update）」，与 PR 通道共用 `GeneratorViewModel.allowOverwrite`；勾选/取消后立即调用 `runDirectDryRun()` 自动重新预检。提示文案同步改为「勾选上方的『覆盖已有 manifest（update）』即可覆盖（勾选后自动重新预检）」。
 - 验证：Swift 90 项测试全过（2 项 live 跳过）；GUI 0.2.4 构建（x86_64，ad-hoc 签名）。
 - 版本：CLI 0.10.1（版本号同步）、GUI 0.2.4；产物 `mup-0.10.1-darwin-x64` 与 `mup-gen-0.2.4-darwin-x64.zip`。
+
+### 10.21 0.11.0：mup-gen「下载链接」模式（CLI + GUI）
+
+- 需求：只给一个 https 安装包直链（`.dmg` / `.zip` / `.tar.gz` / `.iso`），mup-gen 自己下载、按容器确定 format、读 Info.plist、计算 SHA-256 并产出完整 manifest，不经过 GitHub API。
+- CLI：`GenMode` 增加 `url`，新命令 `mup-gen url <https-artifact-url> [options]`。`generateUrl` 流程：`formatFromUrl`（后缀识别；`.pkg` → 7；http 明文 → 7；非 https → 2；无后缀时用 `--format`，仍无法识别 → 2）→ 下载到临时目录（600s 超时、`--max-download-mb` 默认 500）→ 传了 `--sha256` 则比对（不符 → 4）→ `sha256File` + `inspectArchive` → 架构断言 → `buildManifest`（`upstream.source = "direct-url"`、`ref = host + path`（丢弃 query）、`url` 为完整链接，`provenance.sourceRepo = "direct-url"`）→ `emitManifest`。清单里 id 默认取链接文件名去扩展名后规范化，bundleName / bundleId / 版本来自 Info.plist。
+- GUI 0.2.5：`InputMode` 增加 `directUrl`（左栏第三项「下载链接」）。粘贴链接 →「下载并读取应用信息」：复用 `AssetDownloader`（600s、`maxDownloadMB`）与 `ArchiveInspector`，进度可取消；成功后写 url / format / size / sha256 / bundle 字段与来源标记，用户手改过的字段不被覆盖；`ManifestOrigin.directUrl` 的 upstream 规则与 CLI 一致。失败分类：非 https → E21、pkg → E22、格式无法识别 → E23、下载/网络 → E11。
+- 测试：`tests/generator/cli.url.test.ts` 8 项（本地 https fixture 起临时源：manifest 字段与 sha256、`--id`/`--out`、`--submit --dry-run`、缺链接/非 https → 2、http 与 `.pkg` → 7、无后缀无 `--format` → 2、`--sha256` 不匹配 → 4、404 → 4、url 模式拒绝 `--url`/`--tag`/`--asset`/`--archive` → 2）；Swift `DirectURLModeTests` 5 项。TypeScript 53 文件 469 项、Swift 95 项（2 项 live 跳过）全绿。
+- 文档：`docs/manifest-generator.md` §3.1/§3.2/§3.4/§3.5 与新 §5B；`docs/gui-generator.md` §4.1/§4.2/§4.3 与新 §4.10。
+- 版本：CLI 0.11.0、GUI 0.2.5；产物 `mup-0.11.0-darwin-x64` 与 `mup-gen-0.2.5-darwin-x64.zip`。
+

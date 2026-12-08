@@ -5,7 +5,7 @@ import { EXIT, isMupError, MupError } from '../core/errors.js';
 import type { ExitCode } from '../core/errors.js';
 import { runCmd } from '../platform/exec.js';
 import { displayJsonPointer, serializeManifest } from './emit.js';
-import { generateApp, generateGithub } from './generate.js';
+import { generateApp, generateGithub, generateUrl } from './generate.js';
 import { pushSource } from './submit.js';
 import { parseArgs } from './args.js';
 import type { GenDeps, GenOptions, GenResult, Io } from './types.js';
@@ -28,11 +28,15 @@ const HELP = [
   '  mup-gen <github-input> [options]',
   '  mup-gen github <github-input> [options]',
   '  mup-gen app <Foo.app> --url <https-url> [options]',
+  '  mup-gen url <https-artifact-url> [options]',
   '  mup-gen help',
   '  mup-gen version',
   '',
   'GitHub input may be owner/repo, https://github.com/owner/repo, a release',
   'page, or a release asset URL.',
+  '',
+  'url mode downloads a .dmg/.zip/.tar.gz/.iso link, inspects the app bundle',
+  'inside it and writes the manifest for that exact artifact.',
   '',
   'Options:',
   '  --tag <tag>             release tag (default: latest)',
@@ -340,7 +344,9 @@ export async function runGenerator(argv: string[], options: RunOptions = {}): Pr
   try {
     const result = parsed.mode === 'app'
       ? await generateApp(parsed.input, opts, deps, warnings)
-      : await generateGithub(parsed.input, opts, deps, warnings);
+      : parsed.mode === 'url'
+        ? await generateUrl(parsed.input, opts, deps, warnings)
+        : await generateGithub(parsed.input, opts, deps, warnings);
     if (opts.push !== undefined) return await emitPushed(result, opts, deps, io);
     return emitSuccess(result, opts, deps, io);
   } catch (err) {
