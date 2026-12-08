@@ -120,7 +120,7 @@ mup install <package>[@version]... [--force] [--no-quarantine] [--repo <name>] [
 - `<package>@<version>` 指定版本：先与源索引中的当前版本比较（`compareVersions` 相等即匹配），匹配则直接安装该版本；不匹配时查源的归档。
 - 归档（archive）：源路径 / URL 以 `/source` 结尾时，归档基址为把末尾 `/source` 换成 `/archive`；`archive/index.json` 列出每个包可用的历史版本，manifest 位于 `archive/manifests/<id>/<version>.json`。归档索引与 manifest 缓存到 `$MUP_ROOT/repos/<name>/archive-index.json` 与 `.../archive/manifests/<id>/<version>.json`，二次安装不再重复下载。
 - 指定版本安装成功即记为 pin：`installed.json` 写入 `hold: true` 与 `requestedVersion`。不带 `@version` 的 `upgrade` 跳过 pinned 包（`note: <id>: pinned at <ver> (run "mup unhold <id>" to allow upgrades)`）；`mup unhold <id>` 解除。`@latest` 等价于不写版本，不 pin。
-- 版本不可用：exit 3，消息形如 `package "<id>" version <v> is not available; source "<name>" has <可用版本...>`，列出当前版本与归档版本（最多 10 个），提示去掉 `@version` 或用 `mup upgrade <id>@<version>`。
+- 版本不可用（包未安装时；已安装时先报 `already installed` 并 exit 1）：exit 3，消息形如 `package "<id>" version <v> is not available; source "<name>" has <可用版本...>`，列出当前版本与归档版本（最多 10 个），提示去掉 `@version` 或用 `mup upgrade <id>@<version>`。
 - 源不支持归档（路径 / URL 不以 `/source` 结尾）且请求的不是当前版本：给出 `warning: ... has no version archive; only the current version <v> can be installed`，并按版本不可用 exit 3。
 - 非法 `@version` 语法（空版本、多个 `@`、以 `@` 开头、版本不是合法版本）：exit 2。
 - `--force`：重装或显式降级。
@@ -217,8 +217,9 @@ mup show <package> [--repo <name>] [--json]
 mup list [--upgradable] [--json]
 ```
 
-- 默认列出已安装应用并读取磁盘上的 Bundle 校验是否存在，状态列显示 `installed / upgradable / held / missing`；直接位于 install.dir 的孤儿 .app 一并提示（orphaned 检测，只列出，不自动接管）。
+- 默认列出已安装应用并读取磁盘上的 Bundle 校验是否存在，状态列显示 `installed / upgradable / held / pinned / missing`；直接位于 install.dir 的孤儿 .app 一并提示（orphaned 检测，只列出，不自动接管）。
 - `held`：被 `mup hold` 暂停的包，同时 stderr 给 `note: <id> is held at <ver> (run "mup unhold <id>")`。
+- `pinned`：被 `install <id>@<version>` / `upgrade <id>@<version>` 固定的包（`hold: true` + `requestedVersion`），同时 stderr 给 `note: <id> is pinned at <ver> (run "mup unhold <id>")`。
 - `--upgradable`：只列索引中存在更新版本的包，表头 `Package Installed Available Status Source`；无可升级时输出 `No packages are upgradable.`。
 
 输出（实测）：

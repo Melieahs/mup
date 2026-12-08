@@ -487,3 +487,12 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 
 验证：`swift build` 0 警告；`swift test` 68/68 exit 0；`bash scripts/build-gui.sh` exit 0 产出 `dist/mup-gen.app`（x86_64，1,465,120B，ad-hoc）；`plutil -lint` / `otool -L`（26 条全系统库，无 node）/ `codesign -dv` 静态验收通过。
 
+
+### 10.13 0.7.0：版本指定与历史版本归档
+
+- 命令：`mup install <pkg>@<version>`、`mup upgrade <pkg>@<version>`；`@latest` 等价不带版本。非法语法 exit 2（空名/空版本/多个 `@`）。
+- 解析顺序：先匹配源的当前版本（`compareVersions == 0`），不匹配时查源同级 `archive/index.json`，再懒拉 `archive/manifests/<id>/<version>.json`；缓存到 `$MUP_ROOT/repos/<name>/archive-index.json` 与 `repos/<name>/archive/manifests/`，`mup update` 会丢弃归档索引缓存以刷新版本列表。
+- pin：指定版本安装/升级成功后 `installed.json` 写 `hold: true` + `requestedVersion`；`list`/`list --upgradable`/`show` 显示 pinned，自动升级跳过；`mup unhold <id>` 解除。
+- 错误：版本不可用（未安装时）exit 3，列出当前版本与归档版本（≤10）；源 URL 不以 `/source` 结尾时 warning "has no version archive" 且只匹配当前版本。
+- 源侧：`scripts/archive-manifests.mjs --source <dir> --archive <dir>` 只增不减地归档每个发布版本；mup-packages CI 在生成前后各归档一次（A→B→C），首份归档 3259 个版本。
+- 测试：49 文件 443 项全绿；端到端验收见 [version-pin-verification.md](version-pin-verification.md)（8 场景 PASS）。

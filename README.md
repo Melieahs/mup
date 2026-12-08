@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-**当前版本 0.6.0**（P0 于 v0.1.0 交付并验证），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。**v0.3 新增（P1 阶段一）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）、`hold`/`unhold`、`clean`、`autoremove`、`list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 [docs/decisions.md](docs/decisions.md) D17）。**v0.4 新增**：个人源（GitHub 托管索引 + 任意 artifact 服务器，含内网 HTTP CDN）、明文 http artifact 安装确认即放行（`-y`/`--json` 视为确认；持久信任可用 `security.allowInsecureHttp`，SHA-256 仍校验）、`list` 列宽自适应。**v0.5 已交付**：`purge`（remove 的数据清理超集，见命令表）与 `doctor`（环境与状态自检）；两者含白名单校验、realpath 复验、中断续清 journal 与 `--json` 输出。**v0.6 已交付**：manifest 生成器 `mup-gen`（GitHub release / 本地 app 两种输入，独立 CLI，见下方小节）与图形界面 `mup-gen.app`（SwiftUI 原生，见下方小节与 [docs/gui-generator.md](docs/gui-generator.md)）。Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试全绿（47 文件 422 项，含 SEA 版本一致性断言，当前以 `npm test` 输出为准），端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/p1-test-report.md`](docs/p1-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
+**当前版本 0.7.0**（P0 于 v0.1.0 交付并验证），**v0.2 新增**：HTTPS 软件源（`mup repo add <https:// URL>`）、GitHub Cask tap 简写（`mup repo add deskflow/tap`，客户端静态解析 `.rb`）、Cask 转换器 `mup-cask-convert`（Homebrew Cask JSON → mup Manifest，独立零依赖 CLI）与官方源构建（`scripts/build-source.mjs` + GitHub Actions 模板）。**v0.3 新增（P1 阶段一）**：`upgrade`（备份/失败回滚/跳过策略/TeamID 阻断）、`hold`/`unhold`、`clean`、`autoremove`、`list --upgradable`（终端启动器 shim 已在 0.3.1 撤销，见 [docs/decisions.md](docs/decisions.md) D17）。**v0.4 新增**：个人源（GitHub 托管索引 + 任意 artifact 服务器，含内网 HTTP CDN）、明文 http artifact 安装确认即放行（`-y`/`--json` 视为确认；持久信任可用 `security.allowInsecureHttp`，SHA-256 仍校验）、`list` 列宽自适应。**v0.5 已交付**：`purge`（remove 的数据清理超集，见命令表）与 `doctor`（环境与状态自检）；两者含白名单校验、realpath 复验、中断续清 journal 与 `--json` 输出。**v0.6 已交付**：manifest 生成器 `mup-gen`（GitHub release / 本地 app 两种输入，独立 CLI，见下方小节）与图形界面 `mup-gen.app`（SwiftUI 原生，见下方小节与 [docs/gui-generator.md](docs/gui-generator.md)）。**v0.7 已交付**：`install`/`upgrade` 支持 `pkg@<version>` 并可从源同级的 `archive/` 安装历史版本（见 [docs/repo-design.md](docs/repo-design.md) §10），指定版本自动 pin（`hold` + `requestedVersion`），`list`/`show` 显示 pinned，版本不存在时 exit 3 并列出可用版本。Manifest V1–V12 校验、zip/dmg 安装、file:// 与 https 下载 + SHA-256 校验、安装状态与并发锁全部可用。单元/集成测试全绿（49 文件 443 项，含 SEA 版本一致性断言，当前以 `npm test` 输出为准），端到端验收已在隔离环境实测（见 [`docs/p0-test-report.md`](docs/p0-test-report.md)、[`docs/p1-test-report.md`](docs/p1-test-report.md)、[`docs/cask-test-report.md`](docs/cask-test-report.md) 与 [`docs/p0-release-notes.md`](docs/p0-release-notes.md)）。
 
 ## 安装
 
@@ -196,7 +196,7 @@ node bin/mup-cask-convert.mjs --input cask.json --output ./converted --index
 
 转换规则、变体选择与样本矩阵详见 [`docs/cask-conversion.md`](docs/cask-conversion.md)；GitHub Actions 定时同步工作流（只提交变化）位于数据仓库 [Melieahs/mup-packages](https://github.com/Melieahs/mup-packages) 的 `.github/workflows/sync-casks.yml`（clone 公开的 mup 仓库取转换器，逐日运行）。
 
-### 用 mup-gen 从 GitHub release / 本地 app 生成 manifest（0.6.0 未发布）
+### 用 mup-gen 从 GitHub release / 本地 app 生成 manifest
 
 `mup-gen` 是独立的 manifest 生成器 CLI（构建后 `node bin/mup-gen.mjs`；npm pack 后以全局 `mup-gen` 提供），两种输入形态：
 
@@ -215,7 +215,7 @@ mup-gen app /Applications/Foo.app --url https://example.com/Foo.zip --archive Fo
 
 `--submit <repo-root>` 把生成的 manifest 写入 mup-packages 工作树的 `manual/manifests/<id>.json`（幂等比较按 [`docs/manifest-generator.md`](docs/manifest-generator.md) §10.3.1 规范——剥离 `provenance.convertedAt`/`upstream.syncedAt` 后比较；实现差异由 t69 跟进），之后走该仓库的 PR 流程进入官方源（`manual/` 同 id 覆盖自动转换结果，合并与 CI 规则见 [`docs/submit-channel.md`](docs/submit-channel.md)）。`--submit` 只写本地文件并打印 git/PR 命令，不自动 commit，也不直推 main；`--dry-run` 只预览零写入。完整 flag 与示例见 [`docs/manifest-generator.md`](docs/manifest-generator.md)。cli-spec §2.16 的 `mup contribute` 仍是规划目标，在主命令落地前由独立 `mup-gen` 承担该流程。
 
-### GUI 生成器 mup-gen.app（0.6.0 未发布）
+### GUI 生成器 mup-gen.app
 
 除 CLI `mup-gen` 外还有 SwiftUI 原生 GUI 生成器（规格 [`docs/gui-generator.md`](docs/gui-generator.md)，测试报告 [`docs/gui-generator-test-report.md`](docs/gui-generator-test-report.md)）：
 
