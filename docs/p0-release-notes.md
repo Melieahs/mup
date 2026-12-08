@@ -496,3 +496,334 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - 错误：版本不可用（未安装时）exit 3，列出当前版本与归档版本（≤10）；源 URL 不以 `/source` 结尾时 warning "has no version archive" 且只匹配当前版本。
 - 源侧：`scripts/archive-manifests.mjs --source <dir> --archive <dir>` 只增不减地归档每个发布版本；mup-packages CI 在生成前后各归档一次（A→B→C），首份归档 3259 个版本。
 - 测试：49 文件 443 项全绿；端到端验收见 [version-pin-verification.md](version-pin-verification.md)（8 场景 PASS）。
+
+### 10.14 0.7.1：mup-gen.app dmg bundleName 修复
+
+- 问题：GUI（0.1.0）对 dmg 资产把 `.app` 复制为固定名 `inspected.app` 再读 Info.plist，导致生成的 manifest `bundleName` 恒为 `inspected.app`（bundleId/版本正确），安装后应用名错误。CLI `mup-gen` 不受影响（`src/generator/inspect.ts` 用原始 basename）。
+- 修复：`gui/Sources/MupGenCore/ArchiveInspector.swift` 改为按原始 `.app` 名落盘（`app.lastPathComponent`），新增 `ArchiveInspectorTests.testDMGBundleKeepsRealName` 回归测试（用 `tests/fixtures/artifacts/hello-1.0.0.dmg`）。
+- 版本：CLI 0.7.1（无行为变化，仅版本号）、GUI 0.1.1；产物 `mup-0.7.1-darwin-x64`、`mup-gen-0.1.1-darwin-x64.zip`。
+- 验证：`swift test` 69/69；`npm test`（以本次输出为准）；`bash scripts/build-gui.sh` 与 `node scripts/build-sea.mjs --smoke` 均 exit 0。
+### 10.14 0.7.1：mup-gen.app dmg bundleName 修复\n\n- 问题：GUI（0.1.0）对 dmg 资产把  复制为固定名  再读 Info.plist，导致生成的 manifest  恒为 （bundleId/版本正确），安装后应用名错误。CLI  不受影响（ 用原始 basename）。\n- 修复： 改为按原始  名落盘（），新增  回归测试（用 ）。\n- 版本：CLI 0.7.1（无行为变化，仅版本号）、GUI 0.1.1；产物 、。\n- 验证： 69/69；
+> mup@0.7.1 pretest
+> npm run build
+
+
+> mup@0.7.1 prebuild
+> npm run gen:schema
+
+
+> mup@0.7.1 gen:schema
+> node scripts/gen-schema.mjs
+
+
+> mup@0.7.1 build
+> tsc -p tsconfig.json && node scripts/make-cli-shim.mjs
+
+
+> mup@0.7.1 test
+> vitest run
+
+
+ RUN  v5.1.2 /Users/cyu/Documents/deepseek-harness/develop/mup
+
+ ✓ tests/platform/dmg.test.ts (2 tests) 4946ms
+   ✓ installPackage (dmg) (2)
+     ✓ mounts the dmg, copies the app into install.dir and detaches the mount 3054ms
+     ✓ unpackDmg extracts the app and leaves no mount behind 1887ms
+ ✓ tests/generator/emit.test.ts (14 tests) 8331ms
+   ✓ mup-gen --submit idempotency (5)
+     ✓ reports already present for a second submit with a different --now 1157ms
+     ✓ reports JSON Pointer differences and exits 1 when a field changed 1037ms
+     ✓ caps the conflict report at ten pointers and summarizes the rest 819ms
+     ✓ overwrites an equivalent manifest with --force and writes the new timestamps 849ms
+     ✓ treats a corrupt existing manifest as different, then --force replaces it 1027ms
+   ✓ mup-gen --submit --dry-run states (4)
+     ✓ reports already present with a different --now and writes nothing 982ms
+     ✓ reports would overwrite with --force and writes nothing 857ms
+     ✓ reports conflict with pointers and writes nothing 1242ms
+ ✓ tests/repo/https-source.test.ts (12 tests) 6283ms
+   ✓ https sync (7)
+     ✓ registers an https source, syncs its manifests and revalidates with an etag 1042ms
+   ✓ repo add <url> (CLI) (2)
+     ✓ derives the name, syncs and lists the source as https 2282ms
+     ✓ accepts a custom name and refreshes through update 2315ms
+ ✓ tests/generator/inspect.test.ts (7 tests) 13090ms
+   ✓ inspect helpers (7)
+     ✓ reads Info.plist and lipo from the Demo fixture 433ms
+     ✓ keeps the real .app name when inspecting a dmg 12274ms
+     ✓ unpacks an archive and locates its single .app bundle 371ms
+ ✓ tests/cli/doctor.test.ts (11 tests) 6071ms
+   ✓ mup doctor (11)
+     ✓ reports a clean environment as all PASS and only creates the data dir 479ms
+     ✓ fails on a corrupt config.json with a readable message and a hint 324ms
+     ✓ puts the config parse reason in the --json detail too 469ms
+     ✓ fails when a registered local source lost its index.json 1428ms
+     ✓ warns for an unreachable https source and still exits 0 485ms
+     ✓ warns about a stale lock whose pid is gone 491ms
+     ✓ prints the cache size in human units 651ms
+     ✓ warns when an installed record points at a missing bundle 355ms
+     ✓ reports unmanaged bundles as PASS detail, not a WARN 395ms
+     ✓ emits checks and a summary as JSON 324ms
+     ✓ keeps the same failing report under --dry-run 667ms
+ ✓ tests/scripts/archive-manifests.test.ts (9 tests) 4560ms
+   ✓ archive-manifests (9)
+     ✓ first run archives every source manifest and writes the index 526ms
+     ✓ is idempotent: a second run keeps every byte and the old generatedAt 507ms
+     ✓ skips unparseable manifests, counts them, and keeps going 613ms
+     ✓ keeps history after the source drops a package and publishes a new version 955ms
+     ✓ never overwrites the first archived bytes of an id@version 574ms
+     ✓ rebuilds a deleted index from the archive tree 528ms
+ ✓ tests/scripts/build-source.test.ts (9 tests) 6235ms
+   ✓ build-source --input (offline) (6)
+     ✓ produces manifests, index.json and upstream.json with the documented fields 856ms
+     ✓ is idempotent: a second run with the same input writes nothing 1257ms
+     ✓ honors --limit 573ms
+     ✓ isolates a single failing cask and records the reason 1428ms
+     ✓ rejects malformed input JSON with exit code 2 473ms
+     ✓ rejects conflicting input modes with a usage error 327ms
+   ✓ build-source --casks (network) (3)
+     ✓ fetches the endpoint and derives fetchedAt/etag from the response 418ms
+     ✓ probes extension-less artifact URLs with HEAD and recovers the format 530ms
+     ✓ fails with exit code 3 on HTTP errors 367ms
+ ✓ tests/generator/cli.app.test.ts (12 tests) 3873ms
+   ✓ mup-gen app mode (12)
+     ✓ writes <out>/manifests/<id>.json 536ms
+     ✓ packs --archive as zip and backfills size and sha256 1025ms
+     ✓ submits to manual/ once and reports an identical manifest as already present 884ms
+     ✓ rejects a submit id already provided by the automatic source 359ms
+ ✓ tests/generator/github.test.ts (16 tests) 19608ms
+   ✓ mup-gen github mode (mocked API) (12)
+     ✓ uses the latest release endpoint and prefers asset.digest without downloading 538ms
+     ✓ uses --tag and the tags endpoint, leaving sha256 absent when the digest is missing 494ms
+     ✓ downloads a file asset, unpacks it and reads Info.plist fields 1215ms
+     ✓ keeps the real .app name for dmg assets 15697ms
+     ✓ infers the format of an extensionless direct asset from content_type 461ms
+     ✓ accepts --format for an extensionless direct asset without content_type 578ms
+     ✓ returns NOT_FOUND for 404 and VERIFY for persistent 5xx 501ms
+ ✓ tests/platform/install.test.ts (6 tests) 1520ms
+   ✓ installPackage (zip) (5)
+     ✓ installs a zip app into install.dir and records bundle metadata 817ms
+     ✓ warns (but still installs) when the bundle version differs from the manifest 554ms
+ ✓ tests/platform/backup.test.ts (8 tests) 1149ms
+   ✓ listBackups / pruneBackups (1)
+     ✓ lists versions newest first and prunes the rest 725ms
+ ✓ tests/platform/https.test.ts (6 tests) 2976ms
+   ✓ https artifacts (F9) (6)
+     ✓ downloads over https and verifies the artifact sha256 425ms
+     ✓ installs an app from an https artifact (A57) 421ms
+     ✓ allows a slow but steady download to outlast the timeout window 1524ms
+     ✓ fails with code 4 when the body stalls (idle timeout) 559ms
+ ✓ tests/cli/insecure-http.test.ts (6 tests) 22150ms
+   ✓ plain http artifacts (6)
+     ✓ installs after -y (yes is the opt-in) and warns about the transport 6873ms
+     ✓ installs when the interactive prompt is answered y 5101ms
+     ✓ aborts with 5 when the prompt is answered n 2627ms
+     ✓ aborts with 5 on EOF (closed stdin) instead of fetching over http 2873ms
+     ✓ mentions the plain http transport on a dry run 2190ms
+     ✓ shows an http package without failing validation 2481ms
+ ✓ tests/converter/converter.test.ts (24 tests) 4711ms
+   ✓ CLI (6)
+     ✓ shows help and version without an input 766ms
+     ✓ converts a single fixture end to end with --index and --report 447ms
+     ✓ uses --format-hints to resolve an extension-less artifact URL 536ms
+     ✓ writes nothing in --check mode 338ms
+     ✓ reports partial success in --check mode when a container cannot be inferred 867ms
+     ✓ rejects usage errors and unreadable input with the documented codes 1380ms
+ ✓ tests/platform/remove.test.ts (4 tests) 1658ms
+   ✓ removePackage (4)
+     ✓ removes the app and its record but keeps unrelated user data 824ms
+     ✓ --dry-run keeps both the bundle and the record 751ms
+ ✓ tests/repo/tap.test.ts (5 tests) 1346ms
+   ✓ syncTapRepo (2)
+     ✓ records an error and keeps the previous copy when the tap cannot be fetched 672ms
+ ✓ tests/scripts/merge-manual-install.test.ts (3 tests) 2300ms
+   ✓ merge-manual install-phase validation (3)
+     ✓ merges with --arch arm64 and warns on V12 without blocking 334ms
+     ✓ defaults to --arch x86_64 and --macos 26 1752ms
+ ✓ tests/generator/submit.test.ts (15 tests) 2169ms
+   ✓ scripts/merge-manual.mjs (3)
+     ✓ merges manual manifests over the build result and reports failures 535ms
+     ✓ exits 0 on an empty manual directory 475ms
+     ✓ does not write the index when every manual manifest fails validation 665ms
+ ✓ tests/core/lock.test.ts (6 tests) 2101ms
+   ✓ acquireLock (4)
+     ✓ writes a LockInfo payload and releases it 361ms
+   ✓ cross-process locking (2)
+     ✓ a second process exits with code 6 while the first holds the lock 736ms
+     ✓ recovers a lock left behind by a killed process 627ms
+ ✓ tests/platform/download-headers.test.ts (4 tests) 844ms
+   ✓ download headers (t40) (4)
+     ✓ ignores headers on file:// acquisition 319ms
+ ✓ tests/cli/cli.test.ts (26 tests) 26387ms
+   ✓ version and help (5)
+     ✓ prints mup, node and root versions without creating the data dir 461ms
+     ✓ shows the command table including repo and purge 309ms
+     ✓ shows per-command help 325ms
+     ✓ rejects unknown help targets 696ms
+   ✓ usage errors (6)
+     ✓ exits 2 for unknown commands 301ms
+     ✓ exits 2 when install gets no package 437ms
+     ✓ reports commands outside P0/P1 with exit 7 376ms
+   ✓ read-only commands in an empty environment (1)
+     ✓ does not create the data dir 1366ms
+   ✓ repositories (7)
+     ✓ adds a local repository and indexes it 5145ms
+     ✓ numbers Hit lines across repositories 3693ms
+     ✓ rejects duplicate repositories with exit 1 1909ms
+     ✓ rejects relative paths with exit 2 478ms
+     ✓ rejects an invalid repository source with exit 1 and leaves no config 486ms
+     ✓ removes a repository and reports missing ones with exit 3 1865ms
+     ✓ rejects repo without a subcommand 705ms
+   ✓ error envelopes (2)
+     ✓ emits a JSON failure envelope with the exit code 454ms
+     ✓ exits 3 for missing packages and missing index entries 1487ms
+   ✓ platform gate and repo list (B17, A54) (3)
+     ✓ B17: MUP_FORCE_PLATFORM=linux refuses every command with exit 1 664ms
+     ✓ B17: MUP_FORCE_PLATFORM=darwin keeps working on macOS 551ms
+   ✓ error prefixes and the empty merged index (F7r, F10/A50) (2)
+     ✓ F7r: usage errors carry exactly one "mup: " prefix 2519ms
+     ✓ F10/A50: update with an empty configuration still writes the merged index 893ms
+ ✓ tests/platform/download.test.ts (6 tests) 930ms
+ ✓ tests/platform/register.test.ts (3 tests) 1720ms
+   ✓ registerApplication (3)
+     ✓ flags menu-bar apps that declare LSUIElement 449ms
+     ✓ flags background-only apps 665ms
+     ✓ treats a regular GUI app as visible 604ms
+ ✓ tests/generator/assets.test.ts (8 tests) 17ms
+ ✓ tests/core/state.test.ts (9 tests) 676ms
+ ✓ tests/converter/ruby.test.ts (6 tests) 70ms
+ ✓ tests/core/config.test.ts (10 tests) 341ms
+ ✓ tests/repo/source-index.test.ts (4 tests) 409ms
+ ✓ tests/core/manifest.test.ts (22 tests) 45ms
+ ✓ tests/platform/install-tar.test.ts (5 tests) 2636ms
+   ✓ unpackTar (t40) (3)
+     ✓ unpacks a gzip tar and finds the single .app 997ms
+     ✓ fails with VERIFY when the tar has no .app 467ms
+     ✓ routes format tar through unpackArtifact 679ms
+   ✓ installPackage (tar, t40) (2)
+     ✓ installs a tar.gz app into install.dir and records metadata 489ms
+ ✓ tests/cli/progress.test.ts (5 tests) 10ms
+ ✓ tests/core/paths.test.ts (11 tests) 14ms
+ ✓ tests/core/manifest-headers.test.ts (4 tests) 148ms
+ ✓ tests/converter/headers-tar.test.ts (11 tests) 244ms
+ ✓ tests/generator/args.test.ts (8 tests) 16ms
+ ✓ tests/core/validator.test.ts (7 tests) 176ms
+ ✓ tests/core/version.test.ts (7 tests) 12ms
+ ✓ tests/generator/naming.test.ts (6 tests) 22ms
+ ✓ tests/cli/parser.test.ts (7 tests) 67ms
+ ✓ tests/core/types.test.ts (4 tests) 9ms
+ ✓ tests/cli/confirm.test.ts (5 tests) 86ms
+ ✓ tests/sea/build.test.ts (5 tests) 48ms
+ ✓ tests/generator/id.test.ts (3 tests) 8ms
+ ✓ tests/platform/signature.test.ts (3 tests) 7ms
+ ✓ tests/cli/maintenance.test.ts (11 tests) 40487ms
+   ✓ clean (5)
+     ✓ reports the freed space and removes every cache entry 2635ms
+     ✓ does nothing on a dry run 1574ms
+     ✓ takes the lock before scanning and deleting 1211ms
+     ✓ aborts with 5 on EOF and keeps the cache 1912ms
+     ✓ says nothing to clean for an empty cache 2299ms
+   ✓ autoremove (6)
+     ✓ removes obsolete backups and orphaned cache files only 5051ms
+     ✓ removes the whole backup tree of a package that is no longer installed 4213ms
+     ✓ reports the plan on a dry run without deleting 6619ms
+     ✓ takes the lock before deleting 6800ms
+     ✓ is idempotent 3962ms
+     ✓ aborts with 5 on EOF 4209ms
+ ✓ tests/cli/install.test.ts (10 tests) 46087ms
+   ✓ install (7)
+     ✓ installs from a native repository and records state 7220ms
+     ✓ reports already installed packages without reinstalling 5550ms
+     ✓ performs a dry run without touching the disk 2271ms
+     ✓ emits a JSON envelope on success 7063ms
+     ✓ exits 7 for pkg artifacts 5428ms
+     ✓ exits 3 for an unknown repository 2471ms
+     ✓ exits 6 when another process holds the lock 3645ms
+   ✓ remove (3)
+     ✓ removes the app and the state record 5090ms
+     ✓ keeps the app when the confirmation is declined by EOF 4086ms
+     ✓ performs a dry run without deleting anything 3259ms
+ ✓ tests/cli/version-pin.test.ts (12 tests) 52859ms
+   ✓ install pkg@version (7)
+     ✓ installs the current version and records the pin 5579ms
+     ✓ treats @latest as no version and does not pin 6107ms
+     ✓ installs an archived version, caches it and reinstalls from the cache 7434ms
+     ✓ exits 3 and lists the available versions for an unknown version 3003ms
+     ✓ lists at most ten available versions 3435ms
+     ✓ exits 2 for malformed @version syntax 4849ms
+     ✓ warns and only matches the current version when the source has no archive 3091ms
+   ✓ upgrade pkg@version (3)
+     ✓ upgrades to an archived version and pins it 5651ms
+     ✓ exits 3 for a version that does not exist 4342ms
+     ✓ skips a pinned package and names the pin 3133ms
+   ✓ pinned packages in list and show (2)
+     ✓ shows pinned in list and list --upgradable 3172ms
+     ✓ shows the installed version and the pin 3057ms
+ ✓ tests/cli/upgrade.test.ts (18 tests) 95793ms
+   ✓ upgrade (11)
+     ✓ upgrades to the index version, backs up the old bundle and runs the new one 10659ms
+     ✓ performs a dry run without writing anything 5995ms
+     ✓ exits 3 for a package that is not installed 7513ms
+     ✓ skips a held package and explains why 7728ms
+     ✓ skips self-updating and disabled packages 5475ms
+     ✓ does not explain a disk version mismatch for self-updating packages 4886ms
+     ✓ folds "already at X" into one summary line unless -v is given 2959ms
+     ✓ skips a package that is not in the index 3141ms
+     ✓ --no-backup replaces without keeping a copy 4242ms
+     ✓ rolls back the old bundle and record when the new artifact fails verification 3439ms
+     ✓ --json returns the structured upgrade result 3996ms
+   ✓ replace safety (3)
+     ✓ keeps the old bundle when --no-backup is combined with a bad artifact 2973ms
+     ✓ refuses a forged bundle version before backing up or downloading 5520ms
+     ✓ rejects an index version that would escape the backup tree 3525ms
+   ✓ hold / unhold and list (4)
+     ✓ is idempotent and writes the hold flag 3772ms
+     ✓ exits 3 for a package that is not installed 6728ms
+     ✓ shows held in list and lists upgradable packages 6860ms
+     ✓ lists nothing when every package is current 6372ms
+ ✓ tests/cli/purge.test.ts (28 tests) 128382ms
+   ✓ purge (28)
+     ✓ removes the app and moves the declared data to the Trash 9060ms
+     ✓ rejects declared paths outside $HOME and the /Library allow-list 5232ms
+     ✓ rejects traversal and system paths 8962ms
+     ✓ performs a dry run without changing anything 8386ms
+     ✓ aborts on EOF without touching any path 3569ms
+     ✓ exits 3 when the package is not installed 1791ms
+     ✓ exits 10 for a partial failure and names every failed path 4185ms
+     ✓ exits 10 when one of several packages is not installed 3548ms
+     ✓ exposes the purge structure in --json 3086ms
+     ✓ deletes the data directly when the manifest sets purge.trash=false 2972ms
+     ✓ keeps the data with --keep-user-data 3103ms
+     ✓ reports kept data paths with the kept action 4081ms
+     ✓ rejects a declared path that escapes $HOME through a symlink 2889ms
+     ✓ accepts a symlink that still resolves inside $HOME 2787ms
+     ✓ resumes an interrupted purge from the pending journal 6149ms
+     ✓ does not resume the journal during --dry-run 3881ms
+     ✓ holds the journal when --keep-user-data asks to keep the data 5364ms
+     ✓ finishes the journal even after the installed record is gone 6746ms
+     ✓ exits 0 with a success summary when the interrupted record is gone 9159ms
+     ✓ keeps exit 3 for a package that was never installed and has no journal 2231ms
+     ✓ exits 0 for a journal whose package was never installed 2045ms
+     ✓ exits 10 and journals only the failed paths when recovery cannot finish 3199ms
+     ✓ includes a resumed recordless package in the --json purged array 6126ms
+     ✓ rejects broad $HOME locations that are not Library or hidden trees 5196ms
+     ✓ accepts hidden trees with two segments and ~/Library subtrees 3943ms
+     ✓ rejects wildcard declarations instead of expanding them 3568ms
+     ✓ cleans the standard per-bundle Library locations 3754ms
+     ✓ ignores per-bundle Library locations that do not exist 3363ms
+
+ Test Files  49 passed (49)
+      Tests  443 passed (443)
+   Start at  14:07:38
+   Duration  128.98s (tests 99%, import 1%)（以本次输出为准）；Building mup-gen (release, x86_64)…
+Built /Users/cyu/Documents/deepseek-harness/develop/mup/dist/mup-gen.app
+  architectures: x86_64
+Executable=/Users/cyu/Documents/deepseek-harness/develop/mup/dist/mup-gen.app/Contents/MacOS/mup-gen
+Identifier=dev.melieahs.mup-gen
+Format=app bundle with Mach-O thin (x86_64)
+Run: open "/Users/cyu/Documents/deepseek-harness/develop/mup/dist/mup-gen.app" 与 [36mStart injection of NODE_SEA_BLOB in /Users/cyu/Documents/deepseek-harness/develop/mup/dist/mup-0.7.1-darwin-x64...[0m
+[32m💉 Injection done![0m
+Built dist/mup-0.7.1-darwin-x64 (78.9 MiB)
+mup 0.7.1
+node v24.22.3
+root /Users/cyu/Documents/deepseek-harness/develop/mup/dist/sea-tmp/smoke-home/.mup 均 exit 0。\n

@@ -77,7 +77,10 @@ public enum ArchiveInspector {
             }
             throw MupGenError.multipleBundles(apps.map(\.lastPathComponent).joined(separator: ", "))
         }
-        let copy = workDir.appendingPathComponent("inspected.app", isDirectory: true)
+        // Copy under the bundle's real name: the manifest derives bundleName
+        // from the copied path, and a fixed placeholder name would leak into
+        // generated manifests (it did: every dmg manifest said inspected.app).
+        let copy = workDir.appendingPathComponent(app.lastPathComponent, isDirectory: true)
         let result = try ProcessRunner.run(ProcessRunner.ditto, [app.path, copy.path], timeout: 120)
         guard result.succeeded else {
             throw MupGenError.unpackFailed(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
