@@ -827,3 +827,9 @@ Built dist/mup-0.7.1-darwin-x64 (78.9 MiB)
 mup 0.7.1
 node v24.22.3
 root /Users/cyu/Documents/deepseek-harness/develop/mup/dist/sea-tmp/smoke-home/.mup 均 exit 0。\n
+### 10.15 0.7.2：源内容修复后客户端缓存不刷新
+
+- 问题：`mup update` 对 https 源只同步 `index.json`，manifest 由首次使用懒下载；当 `index.json` 未变（HTTP 304）时旧 manifest 缓存被永久保留，源端修正同版本 manifest 字段（如 `bundleName`、`sha256`）后客户端永远看不到。
+- 修复：`src/repo/sync.ts` 的 304 分支同样丢弃 `repos/<name>/manifests/` 缓存与 `archive-index.json`，下次访问重新懒拉；不是 304 的全量同步行为不变。
+- 测试：`tests/repo/https-source.test.ts` 新增回归（缓存建立 → 304 → 缓存被清 → 懒拉重取），全量 49 文件 444 项全绿。
+- 验证：对 mup-personal 实跑 `mup update` → 缓存清空 → `mup show notadep-smartdock` 取到修正后的 `bundleName: SmartDock.app`。

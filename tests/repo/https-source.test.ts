@@ -254,12 +254,20 @@ describe('https sync', () => {
       expect(listed[0].state).toBe('ok');
       expect(listed[0].lastSyncedAt).not.toBeNull();
 
+      // Establish a cached manifest, then emulate an upstream content fix with an
+      // unchanged index (304): the cache must be dropped so the next lazy fetch
+      // sees the corrected manifest.
+      const cachedPath = path.join(repoDir, 'manifests', 'fixture-a.json');
+      await ensureRemoteManifest(url, 'fixture-a', cachedPath);
+      expect(existsSync(cachedPath)).toBe(true);
+
       const second = await syncRepo(root, entry);
       expect(second.notModified).toBe(true);
       expect(second.packages).toBe(2);
       expect(second.meta.state).toBe('ok');
+      expect(existsSync(cachedPath)).toBe(false);
 
-      const cached = await ensureRemoteManifest(url, 'fixture-a', path.join(repoDir, 'manifests', 'fixture-a.json'));
+      const cached = await ensureRemoteManifest(url, 'fixture-a', cachedPath);
       expect(existsSync(cached)).toBe(true);
       expect((JSON.parse(readFileSync(cached, 'utf8')) as { id?: string }).id).toBe('fixture-a');
     } finally {

@@ -233,6 +233,12 @@ async function syncHttpsRepo(root: string, repo: RepoConfig, opts: SyncOptions):
   if (fetched.notModified) {
     const packages = countLocalPackages(root, name);
     ensureDir(repoDir);
+    // A 304 only proves the index is unchanged; manifest content upstream may
+    // still have been corrected (a fixed bundleName, a new SHA-256) under the
+    // same version. Drop the cached copies so the next lazy fetch sees current
+    // content instead of serving a stale manifest forever.
+    pruneManifests(manifestsDir, new Set());
+    rmSync(path.join(repoDir, 'archive-index.json'), { force: true });
     const meta: RepoMeta = {
       schemaVersion: 1,
       name,
