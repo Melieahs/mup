@@ -202,3 +202,31 @@ mup contribute deskflow --repo deskflow/tap   # 多源冲突时指定
 - 不引入人工审核、社区投票、贡献者权限系统。
 - 不因 contribute 扩展出 GUI、CLI 工具管理或通用依赖管理。
 - 不自动把第三方源合并进官方源。
+
+## 10. 历史版本归档（archive/）
+
+官方源仓库在 `source/`（只保留当前版本）之外提供只增不减的 `archive/` 通道，供客户端安装已下架的历史版本：
+
+```
+mup-packages/
++-- source/                              # build-source.mjs 产物：当前发布集
++-- archive/
+    +-- index.json                       # { schemaVersion:1, generatedAt, packages:[{ id, versions }] }
+    +-- manifests/<id>/<version>.json    # 每个版本首次归档的 Manifest 原文
+```
+
+- 维护脚本：`node scripts/archive-manifests.mjs --source <source-dir> --archive <archive-dir> [--now <iso>]`（零依赖，只读 source，不改变 build-source 行为）。
+- 规则：`<id>@<version>` 首次出现时复制原文，之后永不覆盖（保留首次归档内容）；source 中删掉的包与其历史版本继续保留；index 从 archive 目录重建，versions 降序（与 `src/core/version.ts` 的 compareVersions 一致）。
+- 幂等：无变化时不改写任何文件（`generatedAt` 保持旧值），单行输出 `archived=N unchanged=M skipped=S indexEntries=K`；坏 JSON / 非法 id、version 跳过并计数，不中止。
+
+客户端取法：
+
+- archive base = 源 URL 末尾的 `/source` 换成 `/archive`（如 `.../main/source` → `.../main/archive`）。
+- 先取 `archive/index.json` 查 `<id>` 的可用版本列表；再取 `archive/manifests/<id>/<version>.json` 得到该版本 Manifest，校验与安装流程和当前版本完全相同。
+- 版本字段与 schema 不变；安装历史版本时仍执行 §8 的完整校验。
+
+CI 顺序（同一个 job）：
+
+1. A：`archive-manifests.mjs --source source --archive archive`（先把上一次发布集归档）。
+2. B：`build-source.mjs`（重新生成 `source/`，旧版本被覆盖或删除）。
+3. C：再次运行 A 的命令（把新版本纳入归档并重建 index）。
