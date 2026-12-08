@@ -6,6 +6,8 @@ import { copyApp, findApps } from './fsx.js';
 
 export const MOUNT_TIMEOUT_MS = 120_000;
 
+export type MountableImageFormat = 'dmg' | 'iso';
+
 export interface DmgUnpackResult {
   /** absolute path of the .app copied into the work directory */
   appPath: string;
@@ -18,33 +20,46 @@ export interface DmgUnpackResult {
  * with -force (architecture R1); a stuck mount is a VERIFY error.
  */
 export function unpackDmg(archivePath: string, workDir: string): DmgUnpackResult {
+  return mountAndStage(archivePath, workDir, 'dmg');
+}
+
+/**
+ * Same staging as a dmg for ISO 9660 / UDF optical images (common on macOS
+ * app mirrors). hdiutil mounts .iso natively; a plain CD image that lacks the
+ * disk-image metadata gets one retry with the raw CD class hint.
+ */
+export function unpackIso(archivePath: string, workDir: string): DmgUnpackResult {
+  return mountAndStage(archivePath, workDir, 'iso');
+}
+
+function mountAndStage(archivePath: string, workDir: string, format: MountableImageFormat): DmgUnpackResult {
+  const name = path.basename(archivePath);
   const mountPoint = path.join(workDir, 'mnt');
   mkdirSync(mountPoint, { recursive: true });
   const warnings: string[] = [];
-  // Some dmgs ship a license agreement (deskflow, for example); hdiutil then
-  // waits for confirmation on stdin. "Y" accepts it; dmgs without an SLA never
-  // read stdin, so the input is harmless there.
-  const attach = runCmd('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mountPoint, archivePath], {
-    timeoutMs: MOUNT_TIMEOUT_MS,
-    stdin: 'Y\n',
-  });
+  const attach = attachImage(archivePath, mountPoint, format);
   if (!attach.ok) {
     rmSync(mountPoint, { recursive: true, force: true });
-    throw new MupError(EXIT.VERIFY, 'failed to mount ' + path.basename(archivePath), {
+    throw new MupError(EXIT.VERIFY, 'failed to mount ' + name, {
       reason: (attach.stderr || attach.stdout || attach.errorMessage || 'hdiutil attach failed').trim(),
-      hint: 'the dmg may be corrupt; re-download it and retry',
+      hint: format === 'iso'
+        ? 'the ISO may be corrupt or not a mountable CD/DVD image; re-download it and retry'
+        : 'the dmg may be corrupt; re-download it and retry',
     });
   }
   try {
     const apps = findApps(mountPoint, 2);
     if (apps.length === 0) {
-      throw new MupError(EXIT.VERIFY, 'no .app bundle found in ' + path.basename(archivePath), {
-        reason: 'the dmg does not contain a top-level .app',
+      throw new MupError(EXIT.VERIFY, 'no .app bundle found in ' + name, {
+        reason: 'the ' + format + ' does not contain a top-level .app',
+        hint: format === 'iso'
+          ? 'if the ISO only ships a .pkg installer, extracting an .app from it is not supported yet'
+          : undefined,
       });
     }
     if (apps.length > 1) {
-      throw new MupError(EXIT.VERIFY, 'multiple .app bundles found in ' + path.basename(archivePath), {
-        reason: 'P0 requires exactly one .app in the dmg: ' + apps.join(', '),
+      throw new MupError(EXIT.VERIFY, 'multiple .app bundles found in ' + name, {
+        reason: 'P0 requires exactly one .app in the ' + format + ': ' + apps.join(', '),
       });
     }
     const staged = path.join(workDir, path.basename(apps[0]));
@@ -53,6 +68,19 @@ export function unpackDmg(archivePath: string, workDir: string): DmgUnpackResult
   } finally {
     detach(mountPoint, warnings);
   }
+}
+
+function attachImage(archivePath: string, mountPoint: string, format: MountableImageFormat) {
+  // Some dmgs ship a license agreement (deskflow, for example); hdiutil then
+  // waits for confirmation on stdin. "Y" accepts it; images without an SLA
+  // never read stdin, so the input is harmless there.
+  const opts = { timeoutMs: MOUNT_TIMEOUT_MS, stdin: 'Y\n' };
+  const direct = ['attach', '-nobrowse', '-readonly', '-mountpoint', mountPoint, archivePath];
+  const first = runCmd('hdiutil', direct, opts);
+  if (first.ok || format !== 'iso') return first;
+  // Bare ISO 9660 images without UDIF/UDF metadata are occasionally rejected
+  // until the raw CD class is forced (e.g. some resource-site rips).
+  return runCmd('hdiutil', ['attach', '-nobrowse', '-readonly', '-imagekey', 'diskimage-class=CRawDiskImage', '-mountpoint', mountPoint, archivePath], opts);
 }
 
 /**

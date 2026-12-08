@@ -535,3 +535,14 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - 安装端：`src/platform/sniff.ts` 按魔数识别容器（zip/dmg/tar/pkg），`unpackArtifact` 在解包前比对 manifest 声明的 format，不一致时抛 `artifact format mismatch: manifest declares zip but the downloaded file is a dmg`（exit 4，提示改用正确 format），不再把它伪装成解包失败。
 - 测试：Swift 90 项（2 项 live 跳过）0 失败；TypeScript 51 文件 457 项全绿（新增 `tests/platform/sniff.test.ts` 4 项、CLI app mode format 推断覆盖）。
 - 版本：CLI 0.9.1、GUI 0.2.2；产物 `mup-0.9.1-darwin-x64` 与 `mup-gen-0.2.2-darwin-x64.zip`。
+
+### 10.19 0.10.0：ISO 容器支持
+
+- 需求：常用 macOS 应用镜像站以 ISO 光盘镜像分发 .app，mup install 需要能直接安装。
+- 安装端：src/platform/sniff.ts 增加 ISO 9660 / UDF 识别（卷描述符偏移 32768 的 CD001，或 UDF 卷识别序列 BEA01/NSR02/NSR03）；src/platform/dmg.ts 抽为通用挂载 mountAndStage，dmg 与 iso 共用 hdiutil attach 流程，iso 在 attach 失败时用 -imagekey diskimage-class=CRawDiskImage 重试；无 .app 时提示「若 ISO 只有 .pkg 安装器，暂不支持从中提取 .app」。format 声明与实际容器不符仍给 artifact format mismatch: manifest declares zip but the downloaded file is an iso（exit 4）。
+- 生成端（CLI）：mup-gen --format iso；资产筛选识别 .iso 与常见 ISO Content-Type；formatRank 改为 dmg=5、iso=4、zip=3、tar=2、pkg=1；inspect 用 hdiutil 挂载 ISO 读取 Info.plist。
+- 生成端（GUI 0.2.3）：release 资产表与 format 下拉识别 iso；AssetResolver 评分 iso=4（dmg=5）；L13 校验覆盖 iso。
+- 安装清单：install 的 artifact 选择接受 dmg/zip/tar/iso（pkg 仍 exit 7）；autoremove 缓存扩展名与 doctor 的 hdiutil 提示同步更新。
+- 测试：TypeScript 52 文件 461 项全绿（新增 tests/platform/iso.test.ts 3 项、sniff 的 iso 识别与 mismatch 用例、generator --format iso 与扩展名推断用例）；Swift 90 项 0 失败（新增 AssetResolver iso 用例与 L13 iso 用例）。新 fixture tests/fixtures/artifacts/hello-1.0.0.iso（900K，sha256 f0fadc23ef56a4103be369979b7221d0420ff87a5a38d5c4fc35d7497d16c818）。
+- 端到端：隔离 HOME/MUP_ROOT + file:// 源，repo add → install -y（ISO 内的 Hello.app 落到 ~/Applications）→ list → remove -y，全部 exit 0。
+- 版本：CLI 0.10.0、GUI 0.2.3；产物 mup-0.10.0-darwin-x64 与 mup-gen-0.2.3-darwin-x64.zip。

@@ -13,7 +13,7 @@ export interface GenOptions {
   tag?: string;
   assetPattern?: string;
   /** Explicit artifact format for a direct asset link without a known extension. */
-  format?: 'dmg' | 'zip' | 'tar';
+  format?: 'dmg' | 'zip' | 'tar' | 'iso';
   arch?: Arch;
   archExplicit: boolean;
   id?: string;

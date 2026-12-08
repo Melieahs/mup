@@ -84,7 +84,7 @@
 | S4 | 粘贴 GitHub 仓库、release 页面、release 资产直链四种形态 | §4.3、§8.1 |
 | S5 | GitHub 资产列表展示、自动选择、手动切换 | §4.4、§8.3 |
 | S6 | sha256：`asset.digest` 优先，本地 app 由 `--archive` 等价逻辑计算 | §8.4 |
-| S7 | 下载 dmg/zip/tar 并解包，读 `Info.plist` 得 bundleId/版本/minOS/bundleName | §8.5 |
+| S7 | 下载 dmg/iso/zip/tar 并解包，读 `Info.plist` 得 bundleId/版本/minOS/bundleName | §8.5 |
 | S8 | `lipo -archs` 判定架构，展示并写入 `artifact.arch` | §8.6 |
 | S9 | 字段可编辑：id、name、version、url、sha256、bundleId、bundleName、os.min、arch | §4.6 |
 | S10 | 实时 JSON 预览（等宽字体、可折叠、复制） | §9.5 |
@@ -129,7 +129,7 @@ gui/
 │       ├── GitHubAPI.swift        # 只读 REST（URLSession + Codable）
 │       ├── AssetDownloader.swift  # 资产下载（重定向 ≤5、超限、取消；F1 已修）
 │       ├── AssetResolver.swift    # 资产筛选与评分（§8.3；F2 平台排除已修）
-│       ├── ArchiveInspector.swift # dmg/zip/tar 解包（hdiutil/ditto/tar）
+│       ├── ArchiveInspector.swift # dmg/iso/zip/tar 解包（hdiutil/ditto/tar）
 │       ├── PlistReader.swift      # Info.plist 解析（PropertyListSerialization）
 │       ├── ArchDetector.swift     # lipo -archs 架构判定
 │       ├── ManifestBuilder.swift  # M1-M30 映射组装
@@ -151,7 +151,7 @@ gui/
 | --- | --- | --- | --- |
 | GitHub API 请求 | `GitHubAPI`（URLSession） | 否 | 只读 REST，JSON 用 `Codable` |
 | 资产筛选与评分 | `AssetResolver`（Core） | 否 | 规则见 §8.3（与 CLI `manifest-generator.md` §4.3 的口径差异见该节注记） |
-| dmg/zip/tar 解包 | `ArchiveInspector` + 系统命令 | 否 | `hdiutil`/`ditto`/`tar`，非 Node |
+| dmg/iso/zip/tar 解包 | `ArchiveInspector` + 系统命令 | 否 | `hdiutil`/`ditto`/`tar`，非 Node |
 | Info.plist 读取 | `PlistReader`（PropertyListSerialization） | 否 | 也可用 `plutil -convert json` 兜底 |
 | 架构判定 | `ArchDetector`（`lipo -archs`） | 否 | 30s 超时 |
 | manifest 组装/序列化 | `ManifestBuilder`（JSONEncoder） | 否 | 键顺序与 2 空格缩进同 CLI |
@@ -263,14 +263,14 @@ gui/
 | --- | --- | --- |
 | 选中 | 单选圆点 | 默认按 §8.3 评分第一名选中 |
 | 文件名 | `asset.name` | 等宽字体 |
-| 格式 | dmg / zip / tar / pkg / 其他 | 由扩展名推断；pkg 行置灰并标注「不支持」 |
+| 格式 | dmg / iso / zip / tar / pkg / 其他 | 由扩展名推断；pkg 行置灰并标注「不支持」 |
 | 架构 | 由文件名推断或检查后回填 | 检查前显示「待检查」 |
 | 大小 | 人类可读 + 原始字节 | 来自 `asset.size` |
 | SHA-256 | digest 前 12 位或「计算中」 | 无 digest 时选中后下载计算 |
 
 【必须】默认只显示 eligible 资产；「显示全部」开关可看到 pkg 与其他被排除项，且每行给出排除原因（格式不支持 / 架构不匹配 / 非发布附件）。
 
-【必须】列表为空时显示空状态（§13.2），并给出「该 release 没有可用的 dmg/zip/tar 附件」+「打开 release 页面」按钮。
+【必须】列表为空时显示空状态（§13.2），并给出「该 release 没有可用的 dmg/zip/tar/iso 附件」+「打开 release 页面」按钮。
 
 ### 4.5 下载与检查
 
@@ -301,7 +301,7 @@ gui/
 | os.min | 是 | `LSMinimumSystemVersion` | L9 | 有 |
 | arch | 是（下拉） | lipo 结果 | L10 | 有 |
 | url | 是 | 选中资产 `browser_download_url` | L1、L2 | 有 |
-| format | 是（下拉 dmg/zip/tar） | url 后缀推断（`.dmg`/`.zip`/`.tar.gz`/`.tgz`/`.tar`）；无法推断时为 zip | L13 | 有 |
+| format | 是（下拉 dmg/zip/tar/iso） | url 后缀推断（`.dmg`/`.iso`/`.zip`/`.tar.gz`/`.tgz`/`.tar`）；无法推断时为 zip | L13（含 iso） | 有 |
 | sha256 | 是 | digest 或计算值 | L2 | 有 |
 | size | 否（只读） | `asset.size` | 无 | 否 |
 | update.strategy | 是（下拉 self/managed/manual） | §7.2 推断 | L12 | 有 |
@@ -1121,7 +1121,7 @@ mup-gen.app/
 | 位置 | 触发 | 文案 | 主操作 |
 | --- | --- | --- | --- |
 | 输入区 | S0 | 「把 .app 拖到这里，或粘贴 GitHub 链接」 | 「选择 .app…」 |
-| 资产区 | release 无可用资产 | 「该 release 没有可用的 dmg/zip/tar 附件」 | 「打开 release 页面」 |
+| 资产区 | release 无可用资产 | 「该 release 没有可用的 dmg/zip/tar/iso 附件」 | 「打开 release 页面」 |
 | 资产区 | 全部被排除 | 「N 个附件均不支持（pkg 或其他格式）」 | 「显示全部」 |
 | 预览区 | S0/S1 | 「尚未生成 manifest」 | 无 |
 | 预览区 | 用户折叠面板 | 「预览已折叠」 | 「展开预览」 |
@@ -1329,6 +1329,7 @@ mup-gen.app/
 | v0.3 | 2026-12-08 | 新增 §4.8 直接导入到源仓库（GUI 内一次 commit 直推可配置仓库/分支/目录，预检状态 new/overwrite/equivalent/conflict）；Q6 拆分为 PR 通道固定目标 + 直接导入可配置 | captain |
 | v0.3.2 | 2026-12-08 | format 改为可编辑下拉并按 url 后缀推断（本地模式不再恒为 zip）；url 变化时若用户未手改 format 则跟随推断；新增 L13 校验（format 与 url 后缀不一致时警告，避免生成「声明 zip、实际下载 dmg」的 manifest 使安装时报 failed to unpack） | captain |
 | v0.3.1 | 2026-12-08 | 新增 §4.9 源包管理（列出并删除源仓库中的 manifest，删除时同步移除 index 条目）；自动 id 改为只用仓库名（不再拼接 owner） | captain |
+| v0.3.3 | 2026-12-09 | 新增 iso 容器支持：format 下拉可选 `iso`、资产筛选与 url 后缀推断识别 `.iso`（评分 iso=4、dmg=5）、L13 覆盖 iso；解包复用 dmg 的 hdiutil 挂载逻辑 | captain |
 | v0.2 | 2026-12-08 | 实现对齐（t59，依据 t67/t68）：头部状态与实现状态；§3.1 模块树与 §3.2 边界表改为实际组件（`AssetResolver`/`GitHubAPI`/`ArchiveInspector`/`PlistReader`/`ArchDetector`/`ManifestValidator`/`GitHubSubmitter` 等，修正 t58 F-G1 命名不一致）；§8.3 按实现重写并声明与 CLI §4.3 的口径差异（R3-2）；§12.2 默认架构改 `x86_64`（与 `build-gui.sh` 一致）、版本源路径补全 `gui/` 前缀 | software-architect |
 | v0.1.1 | 2026-12-07 | 同步 `manifest-generator.md` v0.2.0（t61）：§11.2/§11.3/§11.4/§11.5 提交幂等改为剥离 `provenance.convertedAt` 与 `upstream.syncedAt` 后比较（等价 → E36，不等价 → 确认覆盖、分支带时间戳、PUT 带 `sha`、标题 `manual: update`）；§4.6/§9.1 description 改为 `repo.description` 优先、release body 首段去 Markdown、截断 200 码点；§13.1 新增 E36；§15 新增 T-G 两条与 M28-M30；§17 关闭 Q14、新增 Q17 | requirements-analyst |
 | v0.1 | 2026-12-07 | 初稿：范围 S1-S14、非目标 N1-N16、架构与 Node 边界、交互与状态机、6 个线框、L1-L12 与 V1-V12 分工、输出与提交、打包脚本与 Info.plist、错误码 E1-E35、可访问性、测试与手测清单、待确认 Q1-Q16 | requirements-analyst |

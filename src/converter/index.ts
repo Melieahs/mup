@@ -295,7 +295,7 @@ export function readFormatHints(file: string): Record<string, string> {
   }
   const hints: Record<string, string> = {};
   for (const [url, value] of Object.entries(parsed)) {
-    if (typeof value === 'string' && ['dmg', 'zip', 'tar', 'pkg'].includes(value)) {
+    if (typeof value === 'string' && ['dmg', 'zip', 'tar', 'pkg', 'iso'].includes(value)) {
       hints[url] = value;
     }
   }

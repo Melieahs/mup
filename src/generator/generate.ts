@@ -31,7 +31,7 @@ interface BuildInput {
   commit?: string;
   minOs?: string;
   arch: Arch;
-  format: 'dmg' | 'zip' | 'tar';
+  format: 'dmg' | 'zip' | 'tar' | 'iso';
   url: string;
   sha256?: string;
   size?: number;
@@ -141,8 +141,8 @@ function checkMaxSize(asset: ReleaseAsset, maxMb: number): void {
 function directAssetFormat(
   assetName: string | undefined,
   assets: ReleaseAsset[],
-  explicit: 'dmg' | 'zip' | 'tar' | undefined,
-): 'dmg' | 'zip' | 'tar' | 'pkg' | undefined {
+  explicit: 'dmg' | 'zip' | 'tar' | 'iso' | undefined,
+): 'dmg' | 'zip' | 'tar' | 'pkg' | 'iso' | undefined {
   if (assetName === undefined) return explicit;
   if (explicit !== undefined) return explicit;
   const asset = assets.find((candidate) => candidate.name === assetName);
@@ -152,7 +152,7 @@ function directAssetFormat(
   const typed = formatFromContentType(asset.content_type);
   if (typed !== null) return typed;
   throw new MupError(EXIT.USAGE, 'cannot infer the artifact format for direct asset "' + asset.name + '"', {
-    hint: 'pass --format dmg, --format zip or --format tar',
+    hint: 'pass --format dmg, --format zip, --format tar or --format iso',
   });
 }
 
@@ -296,7 +296,7 @@ export async function generateGithub(rawInput: string, opts: GenOptions, deps: G
   }
 }
 
-function formatFromUrl(raw: string): { format: 'dmg' | 'zip' | 'tar'; url: string } {
+function formatFromUrl(raw: string): { format: 'dmg' | 'zip' | 'tar' | 'iso'; url: string } {
   let url: URL;
   try {
     url = new URL(raw);
@@ -358,7 +358,7 @@ export async function generateApp(appPath: string, opts: GenOptions, deps: GenDe
   }
   const urlText = opts.url;
   if (urlText === undefined) throw new MupError(EXIT.USAGE, 'app mode requires --url');
-  let format: 'dmg' | 'zip' | 'tar';
+  let format: 'dmg' | 'zip' | 'tar' | 'iso';
   let sha = opts.sha256;
   let size: number | undefined;
   if (opts.archive !== undefined) {

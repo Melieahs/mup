@@ -53,6 +53,17 @@ export function zipArtifact(sha256: string): Artifact {
   };
 }
 
+export function isoArtifact(sha256: string): Artifact {
+  return {
+    type: 'app',
+    format: 'iso',
+    url: pathToFileURL(path.join(FIXTURES, 'hello-1.0.0.iso')).href,
+    sha256,
+    bundleName: 'Hello.app',
+    install: { scope: 'user', dir: '~/Applications' },
+  };
+}
+
 export function dmgArtifact(sha256: string): Artifact {
   return {
     type: 'app',

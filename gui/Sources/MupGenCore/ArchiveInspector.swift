@@ -5,7 +5,7 @@ public enum ArchiveInspector {
     public static func inspect(archive: URL, format: ArtifactFormat, workDir: URL) throws -> InspectedBundle {
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         switch format {
-        case .dmg:
+        case .dmg, .iso:
             return try inspectDMG(archive: archive, workDir: workDir)
         case .zip:
             let dest = workDir.appendingPathComponent("unpacked", isDirectory: true)
@@ -73,7 +73,7 @@ public enum ArchiveInspector {
         let apps = findApps(in: mount)
         guard apps.count == 1, let app = apps.first else {
             if apps.isEmpty {
-                throw MupGenError(code: "E7", message: "dmg 中没有 .app", detail: mount.path)
+                throw MupGenError(code: "E7", message: "挂载的镜像中没有 .app", detail: mount.path)
             }
             throw MupGenError.multipleBundles(apps.map(\.lastPathComponent).joined(separator: ", "))
         }

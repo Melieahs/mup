@@ -12,7 +12,7 @@ import type { Manifest } from '../types.js';
 export type TargetArch = 'x86_64' | 'arm64';
 
 /** Download container format inferred from the artifact URL (docs 4.7). */
-export type DownloadFormat = 'dmg' | 'zip' | 'tar' | 'pkg';
+export type DownloadFormat = 'dmg' | 'zip' | 'tar' | 'pkg' | 'iso';
 
 export type ConversionStatus = 'ok' | 'skipped' | 'failed';
 

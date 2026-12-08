@@ -153,7 +153,7 @@ export function formatFromHints(
 ): DownloadFormat | null {
   if (hints === undefined) return null;
   const hint = hints[url];
-  if (hint === 'dmg' || hint === 'zip' || hint === 'tar' || hint === 'pkg') return hint;
+  if (hint === 'dmg' || hint === 'zip' || hint === 'tar' || hint === 'pkg' || hint === 'iso') return hint;
   return null;
 }
 
@@ -161,6 +161,7 @@ export function formatFromHints(
 export function inferDownloadFormat(url: string): DownloadFormat | null {
   const cleaned = url.split(/[?#]/)[0].toLowerCase();
   if (cleaned.endsWith('.dmg')) return 'dmg';
+  if (cleaned.endsWith('.iso')) return 'iso';
   if (cleaned.endsWith('.zip')) return 'zip';
   if (cleaned.endsWith('.pkg')) return 'pkg';
   if (cleaned.endsWith('.appimage')) return null;
@@ -185,6 +186,7 @@ export function normalizeContainer(raw: unknown): DownloadFormat | null {
   if (typeof raw !== 'string') return null;
   switch (raw.toLowerCase().trim()) {
     case 'dmg':
+    case 'iso':
     case 'zip':
     case 'pkg':
       return raw.toLowerCase().trim() as DownloadFormat;

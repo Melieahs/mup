@@ -134,8 +134,8 @@ export function parseArgs(argv: string[]): ParsedArgs {
     else if (name === '--tag') options.tag = value;
     else if (name === '--asset') options.assetPattern = value;
     else if (name === '--format') {
-      if (value !== 'dmg' && value !== 'zip' && value !== 'tar') {
-        usage('invalid --format value "' + value + '"', 'expected dmg, zip or tar');
+      if (value !== 'dmg' && value !== 'zip' && value !== 'tar' && value !== 'iso') {
+        usage('invalid --format value "' + value + '"', 'expected dmg, zip, tar or iso');
       }
       options.format = value;
     } else if (name === '--arch') {

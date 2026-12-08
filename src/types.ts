@@ -15,7 +15,7 @@ import type { MupError as MupErrorType } from './core/errors.js';
 export type Arch = 'x86_64' | 'arm64' | 'universal';
 export type Scope = 'user' | 'system';
 export type ArtifactType = 'app' | 'pkg';
-export type ArtifactFormat = 'app' | 'dmg' | 'zip' | 'tar' | 'pkg';
+export type ArtifactFormat = 'app' | 'dmg' | 'zip' | 'tar' | 'pkg' | 'iso';
 export type UpdateStrategy = 'managed' | 'self' | 'disabled' | 'manual';
 
 /** Install target of one artifact (schema $defs/artifact.properties.install). */

@@ -89,6 +89,7 @@ final class AssetResolverTests: XCTestCase {
         XCTAssertEqual(AssetResolver.format(for: "A.tgz"), .tar)
         XCTAssertEqual(AssetResolver.format(for: "A.DMG"), .dmg)
         XCTAssertEqual(AssetResolver.format(for: "A.pkg"), .pkg)
+        XCTAssertEqual(AssetResolver.format(for: "A.iso"), .iso)
         XCTAssertEqual(AssetResolver.format(for: "A.exe"), .unknown)
     }
 }

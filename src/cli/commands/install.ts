@@ -164,9 +164,9 @@ export function selectArtifact(manifest: Manifest, id: string): Artifact {
       hint: 'use a dmg or zip app artifact',
     });
   }
-  if (artifact.format !== 'dmg' && artifact.format !== 'zip') {
-    throw new MupError(EXIT.UNSUPPORTED, artifact.format + ' artifacts are not supported in P0: ' + id, {
-      hint: 'use a dmg or zip app artifact',
+  if (artifact.format !== 'dmg' && artifact.format !== 'zip' && artifact.format !== 'tar' && artifact.format !== 'iso') {
+    throw new MupError(EXIT.UNSUPPORTED, artifact.format + ' artifacts are not supported: ' + id, {
+      hint: 'use a dmg, zip, tar or iso app artifact',
     });
   }
   return artifact;

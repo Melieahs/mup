@@ -69,7 +69,7 @@ mup 主程序只消费 manifest，不生成 manifest。现有生成路径只有�
 | --- | --- | --- |
 | S1 | `mup-gen github <input>`：四种 GitHub 输入形态的解析 | §4.1 |
 | S2 | release 获取：latest 与 `--tag` 指定 tag | §4.2 |
-| S3 | 资产筛选：dmg/zip/tar/pkg、`--asset` 正则、`--arch` 架构匹配、universal 优先 | §4.3 |
+| S3 | 资产筛选：dmg/zip/tar/iso/pkg、`--asset` 正则、`--arch` 架构匹配、universal 优先 | §4.3 |
 | S4 | sha256 获取：`asset.digest` 优先，缺失时下载计算；size 校验 | §4.4 |
 | S5 | inspect：dmg attach / zip 解压 / tar 解包，定位唯一 `.app`，读 Info.plist 与 lipo | §4.5 |
 | S6 | `--no-inspect` 降级路径：不下载，tag 作为版本 | §4.6 |
@@ -148,7 +148,7 @@ mup-gen version
 | `--url <https-url>` | https URL | 无（必填） | app | artifact 下载地址；http → 7，非 https/file 方案 → 2 |
 | `--sha256 <hex>` | 64 位小写 hex | 无 | app | 显式 sha256；格式错 → 2；与 `--archive` 冲突 → 1 |
 | `--archive <zip-path>` | 绝对或相对路径 | 无 | app | 把 `.app` 打包成 zip、计算 sha256 与 size，写入该路径（§5.4） |
-| `--format <dmg\|zip\|tar>` | dmg / zip / tar | 按 `--url` 后缀推断 | app | 覆盖 artifact.format；与 `--archive` 同用时必须是 zip；与 url 后缀不一致时以本选项为准（§5.6） |
+| `--format <dmg\|zip\|tar\|iso>` | dmg / zip / tar / iso | 按 `--url` 后缀推断 | app | 覆盖 artifact.format；与 `--archive` 同用时必须是 zip；与 url 后缀不一致时以本选项为准（§5.6） |
 | `--submit <repo-root>` | mup-packages 克隆根（含 `source/index.json`） | 无 | github、app | 写入 `<repo-root>/manual/` 并打印 git 命令，不自动提交（§10）；与 `--out` 互斥 |
 | `--bundle-id <id>` | 字符串 | 从 Info.plist 读 | github、app | 覆盖 bundleId（`--no-inspect` 或 Info.plist 缺失时） |
 | `--bundle-name <Foo.app>` | 以 `.app` 结尾 | 从 .app 目录名读 | github、app | 覆盖 bundleName / install.target 的缺省值 |
@@ -235,7 +235,7 @@ Authorization: Bearer <token>   # 仅当环境变量提供（§4.7）
 
 【必须】按顺序做四层过滤：
 
-1. **扩展名**：`name` 以 `.dmg`、`.zip`、`.tar.gz`、`.tgz`、`.tar`、`.pkg` 结尾（大小写不敏感）。其余资产直接丢弃。
+1. **扩展名**：`name` 以 `.dmg`、`.iso`、`.zip`、`.tar.gz`、`.tgz`、`.tar`、`.pkg` 结尾（大小写不敏感）。其余资产直接丢弃。
 2. **平台排除**：`name` 含以下 token（词边界、大小写不敏感）的丢弃：`windows`、`win32`、`win64`、`win-`、`linux`、`appimage`、`raspberry`、`msi`、`exe`、`deb`、`rpm`、`android`、`ios`、`pdb`、`symbols`、`debug`、`source`、`checksums`、`sha256sums`。
 3. **`--asset` 正则**：对剩余资产名做 `new RegExp(pattern, "i")` 测试；非法正则 → 2；无匹配 → 3。
 4. **架构匹配**：按 §4.3.2 给每个候选打分；`--arch universal` 时只保留 universal 候选；其余模式保留「精确架构、universal、无架构标记」三类。
@@ -260,7 +260,7 @@ kindScore(asset):
   else if x86_64 token          -> { kind: "x86_64",    score: 2 }
   else                          -> { kind: "unknown",   score: 1 }
 
-formatRank(asset): dmg=4, zip=3, tar=2, pkg=1
+formatRank(asset): dmg=5, iso=4, zip=3, tar=2, pkg=1
 
 eligible(asset, want):
   if want == "universal" -> kind == "universal"
@@ -274,7 +274,7 @@ pick: first eligible; none -> exit 3
 
 【必须】「universal 优先」的含义：当 `--arch x86_64` 或 `--arch arm64` 时，显式 universal 资产排在架构精确资产之前；架构精确资产仍可选中。`--arch universal` 时只接受 universal 候选，否则 3。
 
-【必须】pkg 资产只在没有任何 dmg/zip/tar 候选时才会被选中；被选中后直接退出 7（`pkg assets are not supported; see N3`），不生成 manifest。
+【必须】pkg 资产只在没有任何 dmg/iso/zip/tar 候选时才会被选中；被选中后直接退出 7（`pkg assets are not supported; see N3`），不生成 manifest。
 
 #### 4.3.4 选中后的架构真值
 
@@ -479,7 +479,7 @@ mup-gen app <path/to/Foo.app> --url <https-url> [options]
 
 1. 给了 `--format` → 用该值（与 url 后缀不一致也照用，便于裸下载链接）；
 2. 给了 `--archive` → `zip`（若同时给了 `--format` 则必须是 zip）；
-3. 否则按 `--url` 的路径后缀：`.dmg` → `dmg`、`.zip` → `zip`、`.tar.gz`/`.tgz`/`.tar` → `tar`、`.pkg` → 7（N3）；
+3. 否则按 `--url` 的路径后缀：`.dmg` → `dmg`、`.iso` → `iso`、`.zip` → `zip`、`.tar.gz`/`.tgz`/`.tar` → `tar`、`.pkg` → 7（N3）；
 4. 无后缀或无法识别 → 2，提示用 `--format`、`--archive` 或带后缀的 URL。
 
 ### 5.7 本地模式完整示例输出
@@ -608,7 +608,7 @@ repo 名 title-case：把 `-` 与 `_` 替换为空格，按空格分词，每个
 | M15 | `os.min` | §5.2.1 规范化后的 `LSMinimumSystemVersion`；`--no-inspect` 省略 | §5.2.1 | 省略则不写 `os` 的 min 键 |
 | M16 | `os.arch` | `[artifact.arch]` | `[artifact.arch]` | 与 artifact.arch 一致 |
 | M17 | `artifacts[].type` | `"app"` | `"app"` | pkg 资产不生成（N3） |
-| M18 | `artifacts[].format` | §4.3 选中资产的扩展名：dmg/zip/tar | §5.6 | 必填 |
+| M18 | `artifacts[].format` | §4.3 选中资产的扩展名：dmg/zip/tar/iso | §5.6 | 必填 |
 | M19 | `artifacts[].url` | 选中资产的 `browser_download_url` | `--url` | 必须是 https |
 | M20 | `artifacts[].sha256` | §4.4 | §5.4 计算值或 `--sha256`；都没有则省略 | 64 位小写 hex |
 | M21 | `artifacts[].size` | 选中资产的 `size` | `--archive` 的 zip 字节数；无则省略 | 非负整数 |
@@ -1255,7 +1255,7 @@ https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.
 | Q6 | 下载资产可达数百 MB（OBS 约 210-222 MB）用于读 Info.plist | 已定下载 inspect | 建议加 `--max-download-mb`（缺省 500），超出退 7 并提示 `--no-inspect` |
 | Q7 | 私有仓库需要 `GITHUB_TOKEN`；匿名配额 60 次/小时 | 已定支持环境变量 | 文档化为 P0 外的可选增强；CI 场景应使用 token |
 | Q8 | `ditto --sequesterRsrc --keepParent` 的 zip 是否跨机器字节一致（mtime、扩展属性） | 未验证 | `--archive` 只承诺「同机重复打包一致」；不承诺跨机器可复现 |
-| Q9 | app 模式无后缀 URL 一律退 2，是否需要 `--format` | 已加（0.9.1） | `--format dmg\|zip\|tar` 可覆盖推断；无后缀 URL 仍不带 `--format` 时退 2 |
+| Q9 | app 模式无后缀 URL 一律退 2，是否需要 `--format` | 已加（0.9.1，0.10 扩 iso） | `--format dmg\|zip\|tar\|iso` 可覆盖推断；无后缀 URL 仍不带 `--format` 时退 2 |
 | Q10 | `description` 的来源与长度（原写「`release.body` 优先、截断 500」，与 N6 矛盾） | 已定：`repo.description` 优先；缺失取 `release.body` 首段、去 Markdown、截断 200 码点（§7.1.1、M5） | 保持；Q11 是 `--asset` 正则，与本条无关 |
 | Q11 | `--asset` 用正则，shell 转义在 zsh/bash 差异大（与 `description` 无关） | 已定正则 | 保持正则；文档给出 `--asset "\.pkg$"` 的双引号写法 |
 | Q12 | 不同 owner 的同名 repo 归一后仍可能撞 id（大小写、`.` 与 `-`） | §6.1 只保证格式合法 | `--submit` 时对 manual 与 source 索引查重并退 1；纯生成不查重 |
@@ -1267,6 +1267,7 @@ https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
 | v0.3.1 | 2026-12-08 | app 模式新增 `--format dmg\|zip\|tar` 覆盖后缀推断（解决裸下载链接与 CDN 无后缀 URL）；与 `--archive` 同用必须是 zip；§5.6 推断顺序更新；Q9 关闭 | captain |
+| v0.3.2 | 2026-12-09 | 新增 iso 容器支持：`--format iso`、资产扩展名/Content-Type 识别 `.iso`、inspect 用 hdiutil 挂载 ISO；`formatRank` 改为 dmg=5、iso=4、zip=3、tar=2、pkg=1 | captain |
 | v0.3.0 | 2026-12-08 | 新增 `--push` 直推通道（§10.7）：Git Data API 单 commit 提交 manifest+索引、幂等剥离时间戳、冲突需 `--force`、单 commit、不 force push；§3.4 增 `--push`/`--push-dir`/`--push-branch`/`--no-index`，§3.5 增互斥与 `--dry-run` 前提，§3.6 增 `--push` 失败码，§12.4.2 增示例 D3 |
 | v0.2.1 | 2026-12-08 | 按 t59 对齐实现与 GUI（t50/t51/t56/t67/t68）：§11.1 文件布局改为实际 `src/generator/`（12 模块，`src/gen/` 与 `scripts/build-gen.mjs` 旧规划作废）；§11.4 测试目录改为实际 `tests/generator/`；新增 §11.6 GUI 生成器（mup-gen.app）交叉引用与实现边界（L1-L13 vs 客户端 V1-V12、评分口径差异 R3-2、提交通道对照） |
 | v0.2.0 | 2026-12-07 | 按 t52 复审 F1/F2/F4 统一规格：§10.3/§10.3.1 幂等改为剥离 `provenance.convertedAt` 与 `upstream.syncedAt` 后深比较，定义 `--force` 覆盖 manual manifest 的语义与 `manual: update` 提交信息；§7.1.1 统一 description 为 `repo.description` 优先、`release.body` 首段去 Markdown 截 200 码点（M5、N6、Q10）；新增 §5.1.1 app 路径判定顺序与退出码（2/3/2/3/5/1），同步 §3.4、§3.6、§9.1、§9.2、§9.3、§9.5、§11.4 |

@@ -110,6 +110,7 @@ public enum ManifestBuilder {
         case .zip: return "zip"
         case .tar: return "tar"
         case .pkg: return "pkg"
+        case .iso: return "iso"
         case .app: return "app"
         case .unknown: return "zip"
         }

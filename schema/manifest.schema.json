@@ -252,8 +252,10 @@
             "dmg",
             "zip",
             "tar",
-            "pkg"
-          ]
+            "pkg",
+            "iso"
+          ],
+          "description": "容器格式：dmg/zip/tar/iso 可直接安装；pkg 首版不支持；app 表示裸 .app 目录（file:// 源）"
         },
         "url": {
           "type": "string",

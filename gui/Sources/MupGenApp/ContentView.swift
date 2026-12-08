@@ -444,6 +444,7 @@ private struct FieldEditor: View {
                         Text("dmg").tag("dmg")
                         Text("zip").tag("zip")
                         Text("tar").tag("tar")
+                        Text("iso").tag("iso")
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)

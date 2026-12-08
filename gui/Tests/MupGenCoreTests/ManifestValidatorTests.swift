@@ -28,6 +28,7 @@ final class ManifestValidatorTests: XCTestCase {
         XCTAssertEqual(ArtifactFormat.fromURL("https://a.example/Demo.tar.gz"), .tar)
         XCTAssertEqual(ArtifactFormat.fromURL("https://a.example/Demo.tgz"), .tar)
         XCTAssertEqual(ArtifactFormat.fromURL("https://a.example/Demo.pkg"), .pkg)
+        XCTAssertEqual(ArtifactFormat.fromURL("https://a.example/Demo.iso"), .iso)
         XCTAssertNil(ArtifactFormat.fromURL("https://a.example/download?id=1"))
     }
 
@@ -45,6 +46,13 @@ final class ManifestValidatorTests: XCTestCase {
         // A signed dmg URL keeps its extension after the query string.
         fields.format = .dmg
         fields.url = "https://example.com/Demo.dmg?sign=abc&t=1"
+        XCTAssertFalse(ManifestValidator.validate(fields, home: home).issues.map(\.code).contains("local.format.mismatch"))
+
+        // An ISO mirror URL with format=zip is the same class of mistake.
+        fields.format = .zip
+        fields.url = "https://mirror.example/Demo-1.2.3.iso"
+        XCTAssertTrue(ManifestValidator.validate(fields, home: home).warnings.contains { $0.code == "local.format.mismatch" })
+        fields.format = .iso
         XCTAssertFalse(ManifestValidator.validate(fields, home: home).issues.map(\.code).contains("local.format.mismatch"))
     }
 

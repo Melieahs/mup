@@ -21,7 +21,7 @@ import { confirmAction } from '../confirm.js';
 import { formatBytes } from '../progress.js';
 import type { CommandContext, CommandOutcome } from '../types.js';
 
-const CACHE_EXTENSIONS = ['zip', 'dmg', 'tar', 'pkg'];
+const CACHE_EXTENSIONS = ['zip', 'dmg', 'tar', 'pkg', 'iso'];
 
 interface CleanupPlan {
   backupPlan: BackupPrunePlan;

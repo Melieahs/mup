@@ -236,7 +236,7 @@ function checkTools(): DoctorCheck {
   return warn(
     'tools',
     'missing: ' + missing.join(', '),
-    'dmg installs need hdiutil; signature checks use codesign/spctl; bundle metadata uses plutil',
+    'dmg and iso installs need hdiutil; signature checks use codesign/spctl; bundle metadata uses plutil',
   );
 }
 

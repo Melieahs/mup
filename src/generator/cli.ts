@@ -37,7 +37,7 @@ const HELP = [
   'Options:',
   '  --tag <tag>             release tag (default: latest)',
   '  --asset <regex>         pick a release asset by regular expression',
-  '  --format <fmt>          dmg | zip | tar for an extensionless direct asset',
+  '  --format <fmt>          dmg | zip | tar | iso for an extensionless direct asset',
   '  --arch <arch>           x86_64 | arm64 | universal (default: host)',
   '  --id <id>               override the generated package id',
   '                          (default: the repo name, or the .app name, normalized)',

@@ -1,5 +1,5 @@
 import { copyApp } from './fsx.js';
-import { unpackDmg } from './dmg.js';
+import { unpackDmg, unpackIso } from './dmg.js';
 import { sniffContainer } from './sniff.js';
 import { unpackTar } from './tar.js';
 import { unpackZip } from './zip.js';
@@ -26,6 +26,8 @@ export function unpackArtifact(artifact: Artifact, archivePath: string, workDir:
       return { appPath: unpackTar(archivePath, workDir), warnings: [] };
     case 'dmg':
       return unpackDmg(archivePath, workDir);
+    case 'iso':
+      return unpackIso(archivePath, workDir);
     case 'app': {
       const staged = path.join(workDir, path.basename(archivePath));
       copyApp(archivePath, staged);
@@ -33,7 +35,7 @@ export function unpackArtifact(artifact: Artifact, archivePath: string, workDir:
     }
     default:
       throw new MupError(EXIT.UNSUPPORTED, 'unsupported artifact format: ' + artifact.format, {
-        reason: 'P0 installs zip, dmg and tar artifacts (and bare .app directories); pkg is out of scope',
+        reason: 'mup installs zip, dmg, tar and iso artifacts (and bare .app directories); pkg is out of scope',
       });
   }
 }
@@ -46,12 +48,13 @@ export function unpackArtifact(artifact: Artifact, archivePath: string, workDir:
 function assertContainerMatches(format: string, archivePath: string): void {
   const actual = sniffContainer(archivePath);
   if (actual === null || actual === format) return;
-  throw new MupError(EXIT.VERIFY, 'artifact format mismatch: manifest declares ' + format + ' but the downloaded file is a ' + actual, {
-    reason: path.basename(archivePath) + ' starts like a ' + actual + ' container',
+  const article = actual === 'iso' ? 'an' : 'a';
+  throw new MupError(EXIT.VERIFY, 'artifact format mismatch: manifest declares ' + format + ' but the downloaded file is ' + article + ' ' + actual, {
+    reason: path.basename(archivePath) + ' starts like ' + article + ' ' + actual + ' container',
     hint: 'regenerate the manifest with format ' + actual + ' (mup-gen infers it from the URL extension)',
   });
 }
 
-export { unpackDmg } from './dmg.js';
+export { unpackDmg, unpackIso } from './dmg.js';
 export { unpackTar } from './tar.js';
 export { unpackZip } from './zip.js';

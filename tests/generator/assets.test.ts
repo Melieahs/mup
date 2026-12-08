@@ -23,6 +23,7 @@ describe('asset naming', () => {
     expect(formatOf('Foo.tgz')).toBe('tar');
     expect(formatOf('Foo.tar')).toBe('tar');
     expect(formatOf('Foo.pkg')).toBe('pkg');
+    expect(formatOf('Foo.iso')).toBe('iso');
     expect(formatOf('Foo.exe')).toBeNull();
   });
 

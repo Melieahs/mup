@@ -20,17 +20,21 @@ export function formatOf(name: string): Exclude<ArtifactFormat, 'app'> | null {
   const lower = name.toLowerCase();
   if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz') || lower.endsWith('.tar')) return 'tar';
   if (lower.endsWith('.dmg')) return 'dmg';
+  if (lower.endsWith('.iso')) return 'iso';
   if (lower.endsWith('.zip')) return 'zip';
   if (lower.endsWith('.pkg')) return 'pkg';
   return null;
 }
 
-export function formatFromContentType(value: string | null | undefined): 'dmg' | 'zip' | 'tar' | null {
+export function formatFromContentType(value: string | null | undefined): 'dmg' | 'zip' | 'tar' | 'iso' | null {
   if (value === null || value === undefined) return null;
   const type = value.split(';')[0].trim().toLowerCase();
   if (type.length === 0) return null;
   if (type === 'application/x-apple-diskimage' || type === 'application/x-apple-diskimage-compressed' || type.includes('diskimage')) {
     return 'dmg';
+  }
+  if (type === 'application/x-iso9660-image' || type === 'application/x-iso9660' || type === 'application/x-cd-image') {
+    return 'iso';
   }
   if (type === 'application/zip' || type === 'application/x-zip-compressed' || type === 'application/x-zip') {
     return 'zip';
@@ -77,7 +81,8 @@ function scoreFor(kind: AssetKind): number {
 }
 
 function formatRank(format: Exclude<ArtifactFormat, 'app'>): number {
-  if (format === 'dmg') return 4;
+  if (format === 'dmg') return 5;
+  if (format === 'iso') return 4;
   if (format === 'zip') return 3;
   if (format === 'tar') return 2;
   return 1;

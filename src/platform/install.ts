@@ -14,7 +14,7 @@ import { readBundleInfo, checkSignature } from './bundle.js';
 import { appIsRunning } from './proc.js';
 import { copyApp, ensureDir, isWritable, pathExists, rmRf } from './fsx.js';
 
-const SUPPORTED_FORMATS = ['zip', 'dmg', 'tar'] as const;
+const SUPPORTED_FORMATS = ['zip', 'dmg', 'tar', 'iso'] as const;
 
 export interface InstallPlanSummary {
   id: string;
@@ -83,7 +83,7 @@ export interface InstallOutcome {
 
 function cacheFileName(id: string, version: string, format: Artifact['format']): string {
   const ext =
-    format === 'dmg' ? 'dmg' : format === 'tar' ? 'tar' : 'zip';
+    format === 'dmg' ? 'dmg' : format === 'tar' ? 'tar' : format === 'iso' ? 'iso' : 'zip';
   return id + '-' + version + '.' + ext;
 }
 

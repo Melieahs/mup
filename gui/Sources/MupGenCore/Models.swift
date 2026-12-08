@@ -99,6 +99,7 @@ public enum ArtifactFormat: String, Sendable, CaseIterable {
     case zip
     case tar
     case pkg
+    case iso
     case app
     case unknown
 
@@ -111,6 +112,7 @@ public enum ArtifactFormat: String, Sendable, CaseIterable {
         let name = url.lastPathComponent.lowercased()
         if name.hasSuffix(".tar.gz") || name.hasSuffix(".tgz") || name.hasSuffix(".tar") { return .tar }
         if name.hasSuffix(".dmg") { return .dmg }
+        if name.hasSuffix(".iso") { return .iso }
         if name.hasSuffix(".zip") { return .zip }
         if name.hasSuffix(".pkg") { return .pkg }
         return nil

@@ -100,14 +100,14 @@ function chooseApp(apps: string[], label: string): string {
   return apps[0];
 }
 
-export function inspectArchive(archive: string, format: 'dmg' | 'zip' | 'tar', workDir: string, run: RunFn): InspectedBundle {
+export function inspectArchive(archive: string, format: 'dmg' | 'zip' | 'tar' | 'iso', workDir: string, run: RunFn): InspectedBundle {
   ensureDir(workDir);
-  if (format === 'dmg') {
+  if (format === 'dmg' || format === 'iso') {
     const mount = join(workDir, 'mnt');
     ensureDir(mount);
     const attach = run('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, archive], { timeoutMs: 120_000 });
     if (!attach.ok) {
-      throw new MupError(4, 'failed to mount dmg', {
+      throw new MupError(4, 'failed to mount ' + format, {
         reason: attach.errorMessage ?? attach.stderr.trim() ?? 'hdiutil attach failed',
       });
     }
@@ -119,7 +119,7 @@ export function inspectArchive(archive: string, format: 'dmg' | 'zip' | 'tar', w
     } finally {
       const detach = run('hdiutil', ['detach', mount, '-force'], { timeoutMs: 120_000 });
       if (!detach.ok) {
-        throw new MupError(4, 'failed to detach dmg mount ' + mount, {
+        throw new MupError(4, 'failed to detach ' + format + ' mount ' + mount, {
           reason: detach.errorMessage ?? detach.stderr.trim() ?? 'hdiutil detach failed',
         });
       }

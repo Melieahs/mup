@@ -9,6 +9,7 @@ public enum AssetResolver {
         let lower = name.lowercased()
         if lower.hasSuffix(".tar.gz") || lower.hasSuffix(".tgz") || lower.hasSuffix(".tar") { return .tar }
         if lower.hasSuffix(".dmg") { return .dmg }
+        if lower.hasSuffix(".iso") { return .iso }
         if lower.hasSuffix(".zip") { return .zip }
         if lower.hasSuffix(".pkg") { return .pkg }
         if lower.hasSuffix(".app") { return .app }
@@ -55,7 +56,7 @@ public enum AssetResolver {
                 eligibility = .unsupportedFormat
             case .pkg:
                 eligibility = .pkgUnsupported
-            case .dmg, .zip, .tar, .app:
+            case .dmg, .zip, .tar, .iso, .app:
                 switch target {
                 case .universal:
                     eligibility = architecture == .universal ? .eligible : .architectureMismatch(expected: target, found: architecture)
@@ -74,6 +75,7 @@ public enum AssetResolver {
         let lower = asset.name.lowercased()
         if lower.range(of: "mac|macos|osx|darwin", options: .regularExpression) != nil { score += 5 }
         if format == .dmg { score += 5 }
+        if format == .iso { score += 4 }
 
         return AssetCandidate(
             id: asset.id,

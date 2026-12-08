@@ -10,6 +10,7 @@ import type { Artifact } from '../../src/types.js';
 
 const ZIP = path.join(FIXTURES, 'hello-1.0.0.zip');
 const DMG = path.join(FIXTURES, 'hello-1.0.0.dmg');
+const ISO = path.join(FIXTURES, 'hello-1.0.0.iso');
 
 function declared(format: Artifact['format'], file: string): Artifact {
   return {
@@ -29,6 +30,7 @@ describe('container sniffing', () => {
   it('recognises the containers mup installs', () => {
     expect(sniffContainer(ZIP)).toBe('zip');
     expect(sniffContainer(DMG)).toBe('dmg');
+    expect(sniffContainer(ISO)).toBe('iso');
   });
 
   it('returns null for bytes it cannot classify', () => {
@@ -55,6 +57,22 @@ describe('container sniffing', () => {
       expect(caught?.code).toBe(4);
       expect(caught?.message).toContain('manifest declares zip');
       expect(caught?.message).toContain('is a dmg');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses an ISO declared as zip before unpacking it', () => {
+    const dir = scratch();
+    try {
+      let caught: MupError | null = null;
+      try {
+        unpackArtifact(declared('zip', ISO), ISO, dir);
+      } catch (err) {
+        caught = err as MupError;
+      }
+      expect(caught?.code).toBe(4);
+      expect(caught?.message).toContain('is an iso');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
