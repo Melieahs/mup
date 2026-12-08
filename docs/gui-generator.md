@@ -35,7 +35,7 @@
 | 草稿（Draft） | 一次生成会话在内存中的 `ManifestDraft`，尚未写盘 |
 | 资产（Asset） | 一次 release 下的附件的本地视图（名称、大小、digest、下载 URL） |
 | 来源（Origin） | 本次草稿的输入来源：`github`、`localApp`、`assetURL` |
-| 本地校验（L 规则） | GUI 内可独立判断的校验，编号 L1-L12（§9.2） |
+| 本地校验（L 规则） | GUI 内可独立判断的校验，编号 L1-L13（§9.2） |
 | 客户端校验（V 规则） | `mup` 客户端在 `repo add`/安装时执行的 V1-V12（§9.3） |
 | 提交 | 把 `manual/manifests/<id>.json` 通过 GitHub PR 送入 mup-packages 的过程 |
 
@@ -88,7 +88,7 @@
 | S8 | `lipo -archs` 判定架构，展示并写入 `artifact.arch` | §8.6 |
 | S9 | 字段可编辑：id、name、version、url、sha256、bundleId、bundleName、os.min、arch | §4.6 |
 | S10 | 实时 JSON 预览（等宽字体、可折叠、复制） | §9.5 |
-| S11 | 本地校验 L1-L12，失败禁用保存并高亮字段 | §9.2、§9.4 |
+| S11 | 本地校验 L1-L13，失败禁用保存并高亮字段 | §9.2、§9.4 |
 | S12 | 保存到目录（默认 `~/Documents/mup-manifests`）、复制 JSON、导出 | §10 |
 | S13 | 提交到 mup-packages `manual/`（GitHub token，dry-run 预览） | §11 |
 | S14 | `scripts/build-gui.sh` 打包 `.app`，支持 x86_64 与 universal | §12 |
@@ -133,7 +133,7 @@ gui/
 │       ├── PlistReader.swift      # Info.plist 解析（PropertyListSerialization）
 │       ├── ArchDetector.swift     # lipo -archs 架构判定
 │       ├── ManifestBuilder.swift  # M1-M30 映射组装
-│       ├── ManifestValidator.swift# L1-L12 本地校验（V1-V12 由客户端复验）
+│       ├── ManifestValidator.swift# L1-L13 本地校验（V1-V12 由客户端复验）
 │       ├── Sha256.swift           # 流式 sha256
 │       ├── IDNormalizer.swift     # id 规范化
 │       ├── GitHubSubmitter.swift  # 提交通道（E36/E31/覆盖/PR；F4 已修）
@@ -155,7 +155,7 @@ gui/
 | Info.plist 读取 | `PlistReader`（PropertyListSerialization） | 否 | 也可用 `plutil -convert json` 兜底 |
 | 架构判定 | `ArchDetector`（`lipo -archs`） | 否 | 30s 超时 |
 | manifest 组装/序列化 | `ManifestBuilder`（JSONEncoder） | 否 | 键顺序与 2 空格缩进同 CLI |
-| 本地校验 | `ManifestValidator` | 否 | L1-L12；V1-V12 由客户端复验 |
+| 本地校验 | `ManifestValidator` | 否 | L1-L13；V1-V12 由客户端复验 |
 | 提交 | `GitHubSubmitter`（URLSession + GitHub REST） | 否 | 见 §11（F4 等价/覆盖通道已实现） |
 
 【禁止】应用内调用 `node`、`npm`、`npx`、`mup`、`mup-gen` 或任何 shell 脚本；【禁止】以 `Process` 启动 Node。
@@ -191,7 +191,7 @@ gui/
   ManifestBuilder（M1-M30 映射）→ ManifestDraft
         │
         ▼
-  LocalValidator（L1-L12）→ 无错？可保存 : 高亮字段 + 禁用保存
+  LocalValidator（L1-L13）→ 无错？可保存 : 高亮字段 + 禁用保存
         │
         ▼
   ManifestSerializer → JSON 预览（与落盘同一函数）
@@ -209,7 +209,7 @@ gui/
 | id/版本规范化 | §6.1、§6.3 | 相同规则（Swift 重写 + 跨实现夹具） |
 | 输入 | 参数 | 拖拽/选择/粘贴 |
 | 输出 | stdout 或 `--out` 目录 | 保存目录 + 预览 + 剪贴板 |
-| 校验 | `checkManifest`（V1-V12 全套） | L1-L12 子集；V1-V12 由客户端复验 |
+| 校验 | `checkManifest`（V1-V12 全套） | L1-L13 子集；V1-V12 由客户端复验 |
 | 提交 | `--submit <repo-root>` 写本地 clone | GitHub API 直接开 PR（可选 dry-run） |
 | 运行时 | Node | 无 |
 
@@ -301,6 +301,7 @@ gui/
 | os.min | 是 | `LSMinimumSystemVersion` | L9 | 有 |
 | arch | 是（下拉） | lipo 结果 | L10 | 有 |
 | url | 是 | 选中资产 `browser_download_url` | L1、L2 | 有 |
+| format | 是（下拉 dmg/zip/tar） | url 后缀推断（`.dmg`/`.zip`/`.tar.gz`/`.tgz`/`.tar`）；无法推断时为 zip | L13 | 有 |
 | sha256 | 是 | digest 或计算值 | L2 | 有 |
 | size | 否（只读） | `asset.size` | 无 | 否 |
 | update.strategy | 是（下拉 self/managed/manual） | §7.2 推断 | L12 | 有 |
@@ -465,7 +466,7 @@ gui/
 │               │ bundleId[org.alacritty  ]    │                               │
 │               │ minOS   [11.0           ▾]   │                               │
 ├───────────────┴──────────────────────────────┴───────────────────────────────┤
-│ 就绪　校验通过（L1-L12）                                  [保存] [复制] [提交] │
+│ 就绪　校验通过（L1-L13）                                  [保存] [复制] [提交] │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -764,7 +765,7 @@ manifest 的每个键严格按 `docs/manifest-generator.md` §7.1 的 M1-M30 生
 
 【禁止】GUI 写入 M1-M30 之外的键；【禁止】省略 `schemaVersion`、`id`、`name`、`version`、`artifacts`。
 
-### 9.2 本地校验规则（L1-L12）
+### 9.2 本地校验规则（L1-L13）
 
 | 规则 | 检查 | 错误码 | 字段 | 严重度 | 对应 V |
 | --- | --- | --- | --- | --- | --- |
@@ -780,6 +781,7 @@ manifest 的每个键严格按 `docs/manifest-generator.md` §7.1 的 M1-M30 生
 | L10 | arch ∈ {x86_64, arm64, universal} | `local.arch.enum` | arch | error | V11（部分） |
 | L11 | install 固定 `{scope:user, dir:~/Applications}` 且展开后在 `$HOME` 下 | `local.install.scope` / `local.install.dir` | — | error | V8 |
 | L12 | update.strategy ∈ {self, managed, manual} | `local.strategy.enum` | strategy | error | V2 |
+| L13 | url 后缀可识别时，其容器类型与 format 一致（`.dmg`→dmg、`.zip`→zip、`.tar.gz`/`.tgz`/`.tar`→tar）；不一致只警告 | `local.format.mismatch` | format | warning | V2 |
 
 【必须】L 规则是纯函数 `validate(GenFields, Origin) -> [ValidationIssue]`，不访问网络与文件系统；单元测试逐条覆盖。
 
@@ -800,7 +802,7 @@ manifest 的每个键严格按 `docs/manifest-generator.md` §7.1 的 M1-M30 生
 | V11 arch 匹配宿主 | 否 | 需要宿主信息与安装上下文；客户端执行 |
 | V12 os.min 匹配宿主 | 否 | 同上 |
 
-【必须】界面在帮助（§6.1 帮助按钮）中明确写出：「本应用校验 L1-L12；完整 V1-V12 由 `mup repo add` 与安装时复验，尤其 V6/V9/V11/V12」。
+【必须】界面在帮助（§6.1 帮助按钮）中明确写出：「本应用校验 L1-L13；完整 V1-V12 由 `mup repo add` 与安装时复验，尤其 V6/V9/V11/V12」。
 
 ### 9.4 保存门禁
 
@@ -870,7 +872,7 @@ manifest 的每个键严格按 `docs/manifest-generator.md` §7.1 的 M1-M30 生
 1. 目标仓库固定为 `Melieahs/mup-packages`，基础分支 `main`；仓库内 `manual/README.md` 与 `manual/manifests/` 已存在（2026-12-07 已建）。
 2. 用户拥有 fork 或对该仓库有写权限；无写权限时提示先 fork 并说明如何改目标（v0.1 不支持切换目标仓库，见 §17 Q6）。
 3. 已配置 token（scope 至少 `public_repo`；私有仓库需要 `repo`）。
-4. 本地已保存且通过 L1-L12 校验。
+4. 本地已保存且通过 L1-L13 校验。
 
 ### 11.2 分支与路径约定
 
@@ -945,7 +947,7 @@ manifest 的每个键严格按 `docs/manifest-generator.md` §7.1 的 M1-M30 生
 - 来源: `<sourceRepo>` / `<upstream.ref>`
 - 资产: `<asset.name>`（<size> 字节）
 - sha256: `<sha256>`
-- 本地校验: L1-L12 通过
+- 本地校验: L1-L13 通过
 
 说明：字段由 GUI 解析并人工确认；完整 V1-V12 由 mup 客户端在 `repo add` 时复验。
 ```
@@ -1206,7 +1208,7 @@ mup-gen.app/
 | T-C | 非法输入（空、纯符号） | 返回错误而非空串 |
 | T-D 序列化 | 固定 draft | 键顺序、2 空格、末尾换行、UTF-8 不转义 |
 | T-D | 与 CLI 夹具对比 | 去掉 `syncedAt`/`convertedAt` 后逐字节相等 |
-| T-E L 校验 | 每条 L1-L12 一个正例一个反例 | 错误码与字段正确；纯函数无副作用 |
+| T-E L 校验 | 每条 L1-L13 一个正例一个反例 | 错误码与字段正确；纯函数无副作用 |
 | T-E | 多错误 | 全部返回，不止第一条 |
 | T-F plist 解析 | 正常 Info.plist、缺键、损坏 | 分别返回字段 / nil / E5 |
 | T-F | `LSMinimumSystemVersion` 各种写法（13、13.0、13.0.0） | 规范化为 `13.0` |
@@ -1325,6 +1327,7 @@ mup-gen.app/
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.3 | 2026-12-08 | 新增 §4.8 直接导入到源仓库（GUI 内一次 commit 直推可配置仓库/分支/目录，预检状态 new/overwrite/equivalent/conflict）；Q6 拆分为 PR 通道固定目标 + 直接导入可配置 | captain |
+| v0.3.2 | 2026-12-08 | format 改为可编辑下拉并按 url 后缀推断（本地模式不再恒为 zip）；url 变化时若用户未手改 format 则跟随推断；新增 L13 校验（format 与 url 后缀不一致时警告，避免生成「声明 zip、实际下载 dmg」的 manifest 使安装时报 failed to unpack） | captain |
 | v0.3.1 | 2026-12-08 | 新增 §4.9 源包管理（列出并删除源仓库中的 manifest，删除时同步移除 index 条目）；自动 id 改为只用仓库名（不再拼接 owner） | captain |
 | v0.2 | 2026-12-08 | 实现对齐（t59，依据 t67/t68）：头部状态与实现状态；§3.1 模块树与 §3.2 边界表改为实际组件（`AssetResolver`/`GitHubAPI`/`ArchiveInspector`/`PlistReader`/`ArchDetector`/`ManifestValidator`/`GitHubSubmitter` 等，修正 t58 F-G1 命名不一致）；§8.3 按实现重写并声明与 CLI §4.3 的口径差异（R3-2）；§12.2 默认架构改 `x86_64`（与 `build-gui.sh` 一致）、版本源路径补全 `gui/` 前缀 | software-architect |
 | v0.1.1 | 2026-12-07 | 同步 `manifest-generator.md` v0.2.0（t61）：§11.2/§11.3/§11.4/§11.5 提交幂等改为剥离 `provenance.convertedAt` 与 `upstream.syncedAt` 后比较（等价 → E36，不等价 → 确认覆盖、分支带时间戳、PUT 带 `sha`、标题 `manual: update`）；§4.6/§9.1 description 改为 `repo.description` 优先、release body 首段去 Markdown、截断 200 码点；§13.1 新增 E36；§15 新增 T-G 两条与 M28-M30；§17 关闭 Q14、新增 Q17 | requirements-analyst |

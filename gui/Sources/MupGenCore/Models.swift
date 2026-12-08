@@ -31,6 +31,7 @@ public enum FieldKey: String, Sendable, CaseIterable, Identifiable {
     case minOS
     case arch
     case url
+    case format
     case sha256
     case size
     case strategy
@@ -53,6 +54,7 @@ public enum FieldKey: String, Sendable, CaseIterable, Identifiable {
         case .minOS: return "os.min"
         case .arch: return "arch"
         case .url: return "url"
+        case .format: return "format"
         case .sha256: return "sha256"
         case .size: return "size"
         case .strategy: return "update.strategy"
@@ -67,6 +69,7 @@ public enum FieldSource: String, Sendable, CaseIterable {
     case plist
     case github
     case calculated
+    case url
     case user
 
     public var title: String {
@@ -74,6 +77,7 @@ public enum FieldSource: String, Sendable, CaseIterable {
         case .plist: return "plist"
         case .github: return "GitHub"
         case .calculated: return "计算"
+        case .url: return "url"
         case .user: return "用户"
         }
     }
@@ -99,6 +103,18 @@ public enum ArtifactFormat: String, Sendable, CaseIterable {
     case unknown
 
     public var title: String { rawValue }
+
+    /// Infers the artifact format from a URL's path extension. Nil when the
+    /// extension is unrecognised (served by a redirect or an opaque path).
+    public static func fromURL(_ raw: String) -> ArtifactFormat? {
+        guard let url = URL(string: raw) else { return nil }
+        let name = url.lastPathComponent.lowercased()
+        if name.hasSuffix(".tar.gz") || name.hasSuffix(".tgz") || name.hasSuffix(".tar") { return .tar }
+        if name.hasSuffix(".dmg") { return .dmg }
+        if name.hasSuffix(".zip") { return .zip }
+        if name.hasSuffix(".pkg") { return .pkg }
+        return nil
+    }
 }
 
 public enum UpdateStrategy: String, Sendable, CaseIterable, Identifiable {

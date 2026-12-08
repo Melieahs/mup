@@ -67,7 +67,8 @@ describe('parseArgs', () => {
     expect(parsed.options.dryRun).toBe(true);
     expect(parsed.options.submit).toBe('repo');
     expect(codeOf(() => parseArgs(['owner/repo', '--format', 'rar']))).toBe(2);
-    expect(codeOf(() => parseArgs(['app', 'Demo.app', '--url', 'https://x', '--format', 'zip']))).toBe(2);
+    expect(parseArgs(['app', 'Demo.app', '--url', 'https://x/Demo.dmg', '--format', 'zip']).options.format).toBe('zip');
+    expect(codeOf(() => parseArgs(['app', 'Demo.app', '--url', 'https://x', '--archive', 'out.zip', '--format', 'dmg']))).toBe(2);
     expect(codeOf(() => parseArgs(['owner/repo', '--dry-run']))).toBe(2);
     expect(codeOf(() => parseArgs(['owner/repo', '--dry-run', '--out', 'dir']))).toBe(2);
   });

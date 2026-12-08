@@ -314,7 +314,7 @@
 
 **决定**：
 1. GUI 是独立的 SwiftUI `.app`（`gui/` SPM 工程，executable `mup-gen`、核心库 `MupGenCore`），**不依赖 Node、不调用 mup/mup-gen CLI、零第三方依赖**（与 D6 一致）；`scripts/build-gui.sh` 构建到 `dist/mup-gen.app`（默认 x86_64、release、ad-hoc 签名）。
-2. 字段映射 M1-M30 在 Swift 侧重写，但以「相同输入逐字节相同的 manifest（忽略 `provenance.convertedAt`/`upstream.syncedAt`）」为一致性约束；GUI 内只执行 L1-L12 本地校验子集，**完整 V1-V12 由 mup 客户端在 `repo add`/安装期复验**——GUI 产物不豁免客户端校验。
+2. 字段映射 M1-M30 在 Swift 侧重写，但以「相同输入逐字节相同的 manifest（忽略 `provenance.convertedAt`/`upstream.syncedAt`）」为一致性约束；GUI 内只执行 L1-L13 本地校验子集，**完整 V1-V12 由 mup 客户端在 `repo add`/安装期复验**——GUI 产物不豁免客户端校验。
 3. 资产评分口径与 CLI `mup-gen` **有意不同**（GUI 需展示不合格候选与交互重排；CLI 是确定性全序），差异已记录在 `gui-generator.md` §8.3（R3-2）；两端口径以「同一 release 选中资产一致」的跨实现夹具对齐。
 4. 提交一律走 GitHub REST 直接开 PR 到 mup-packages `manual/`（等价剥离时间戳 → E36 无需提交；不等价默认停止 → E31，显式勾选覆盖后走 `manual/<id>-<yyyyMMddHHmm>` 分支 + PUT 带 `sha`）；无绕过 PR 直推 main 的路径（与 D20.3 同理）。
 5. 签名：v0.1/v0.6 为 ad-hoc（未公证，首次打开需右键「打开」）；Developer ID + notarization 列为 P1，分发产物不进主仓库（§12.7）。

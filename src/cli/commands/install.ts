@@ -63,11 +63,15 @@ export interface FailedPackage {
   id: string;
   code: number;
   message: string;
+  reason?: string;
   hint?: string;
 }
 
-export function fail(id: string, code: number, message: string, hint?: string): FailedPackage {
-  return hint === undefined ? { id, code, message } : { id, code, message, hint };
+export function fail(id: string, code: number, message: string, hint?: string, reason?: string): FailedPackage {
+  const item: FailedPackage = { id, code, message };
+  if (reason !== undefined) item.reason = reason;
+  if (hint !== undefined) item.hint = hint;
+  return item;
 }
 
 export function loadCandidates(ctx: CommandContext, repoFilter: string | undefined): Map<string, Candidate> {
@@ -412,7 +416,7 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
     } catch (err) {
       if (isMupError(err)) {
         const translated = translateManifestError(err, id);
-        failed.push(fail(id, translated.code, translated.message));
+        failed.push(fail(id, translated.code, translated.message, translated.hint, translated.reason));
       } else {
         failed.push(fail(id, EXIT.RUNTIME, (err as Error).message));
       }
@@ -563,7 +567,7 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
         for (const warning of outcome.warnings) stderrLines.push('warning: ' + warning);
       } catch (err) {
         progress.finish();
-        if (isMupError(err)) failed.push(fail(plan.id, err.code, err.message));
+        if (isMupError(err)) failed.push(fail(plan.id, err.code, err.message, err.hint, err.reason));
         else failed.push(fail(plan.id, EXIT.RUNTIME, (err as Error).message));
       }
     }
@@ -574,6 +578,7 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
   lines.push(installed.length + ' installed, 0 upgraded, 0 removed.');
   for (const item of failed) {
     stderrLines.push('error: ' + item.message);
+    if (item.reason !== undefined) stderrLines.push('  reason: ' + item.reason);
     if (item.hint !== undefined) stderrLines.push('  hint: ' + item.hint);
   }
   let exitCode = 0;

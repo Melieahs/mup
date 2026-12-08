@@ -51,7 +51,7 @@ mup <command> [arguments] [flags]
 | 7 | 不支持的操作（如 pkg 安装、不支持的 Cask 特性） |
 | 10 | 部分成功（批量操作中部分失败；失败项在 stderr 列出） |
 
-实现注记（v0.2）：多包批量命令（install/upgrade/hold/remove）中单个包失败按其单包错误码退出（实测 `upgrade <不存在包>` 为 3），逐包结果在 `data.failed`（`--json`）与 stderr 列出；退出码 `10` 目前未由实现产出。另：pkg artifact 在索引构建阶段即被过滤（manifest 校验 reason `pkg artifacts are not supported`），`install` 对 pkg 包报 not found（退出码 3）而非 7，与 v0.1 §2.3 的描述不同（见 §2.3 实现注记）。
+实现注记（v0.2）：多包批量命令（install/upgrade/hold/remove）中单个包失败按其单包错误码退出（实测 `upgrade <不存在包>` 为 3），逐包结果在 `data.failed`（`--json`）与 stderr 列出；退出码 `10` 目前未由实现产出。`data.failed` 每项为 `{id, code, message, reason?, hint?}`（v0.9.1 起保留上游 MupError 的 reason/hint，并在 stderr 逐行打印 `reason:`/`hint:`）。另：pkg artifact 在索引构建阶段即被过滤（manifest 校验 reason `pkg artifacts are not supported`），`install` 对 pkg 包报 not found（退出码 3）而非 7，与 v0.1 §2.3 的描述不同（见 §2.3 实现注记）。
 
 ## 2. 命令
 

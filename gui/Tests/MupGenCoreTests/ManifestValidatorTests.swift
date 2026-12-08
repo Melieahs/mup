@@ -22,6 +22,32 @@ final class ManifestValidatorTests: XCTestCase {
         XCTAssertTrue(codes(fields).contains("local.url.scheme"))
     }
 
+    func testArtifactFormatFromURL() {
+        XCTAssertEqual(ArtifactFormat.fromURL("https://a.example/Demo-1.2.3.dmg?sign=abc&t=1"), .dmg)
+        XCTAssertEqual(ArtifactFormat.fromURL("https://a.example/Demo.zip"), .zip)
+        XCTAssertEqual(ArtifactFormat.fromURL("https://a.example/Demo.tar.gz"), .tar)
+        XCTAssertEqual(ArtifactFormat.fromURL("https://a.example/Demo.tgz"), .tar)
+        XCTAssertEqual(ArtifactFormat.fromURL("https://a.example/Demo.pkg"), .pkg)
+        XCTAssertNil(ArtifactFormat.fromURL("https://a.example/download?id=1"))
+    }
+
+    func testL13FormatMustMatchURL() {
+        var fields = TestSupport.validFields()
+        fields.format = .zip
+        fields.url = "https://example.com/Demo-1.2.3.dmg"
+        let mismatch = ManifestValidator.validate(fields, home: home)
+        XCTAssertTrue(mismatch.warnings.contains { $0.code == "local.format.mismatch" })
+        XCTAssertFalse(mismatch.errors.contains { $0.code == "local.format.mismatch" })
+
+        fields.format = .dmg
+        XCTAssertFalse(ManifestValidator.validate(fields, home: home).issues.map(\.code).contains("local.format.mismatch"))
+
+        // A signed dmg URL keeps its extension after the query string.
+        fields.format = .dmg
+        fields.url = "https://example.com/Demo.dmg?sign=abc&t=1"
+        XCTAssertFalse(ManifestValidator.validate(fields, home: home).issues.map(\.code).contains("local.format.mismatch"))
+    }
+
     func testL2SHA256Format() {
         var fields = TestSupport.validFields()
         fields.sha256 = String(repeating: "A", count: 64)

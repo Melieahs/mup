@@ -197,7 +197,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
   if (mode === 'app') {
     if (options.tag !== undefined) usage('--tag is only valid in github mode');
     if (options.assetPattern !== undefined) usage('--asset is only valid in github mode');
-    if (options.format !== undefined) usage('--format is only valid in github mode');
+    if (options.format !== undefined && options.archive !== undefined && options.format !== 'zip') {
+      usage('--format must be zip when --archive packs the bundle', 'omit --format to let the generator use zip');
+    }
     if (options.noInspect) usage('--no-inspect is only valid in github mode');
     if (options.url === undefined) usage('app mode requires --url');
   }

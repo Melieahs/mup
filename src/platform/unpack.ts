@@ -1,5 +1,6 @@
 import { copyApp } from './fsx.js';
 import { unpackDmg } from './dmg.js';
+import { sniffContainer } from './sniff.js';
 import { unpackTar } from './tar.js';
 import { unpackZip } from './zip.js';
 import type { Artifact } from '../types.js';
@@ -17,6 +18,7 @@ export interface UnpackedArtifact {
  * staged by copy. pkg is explicitly unsupported (7).
  */
 export function unpackArtifact(artifact: Artifact, archivePath: string, workDir: string): UnpackedArtifact {
+  if (artifact.format !== 'app') assertContainerMatches(artifact.format, archivePath);
   switch (artifact.format) {
     case 'zip':
       return { appPath: unpackZip(archivePath, workDir), warnings: [] };
@@ -34,6 +36,20 @@ export function unpackArtifact(artifact: Artifact, archivePath: string, workDir:
         reason: 'P0 installs zip, dmg and tar artifacts (and bare .app directories); pkg is out of scope',
       });
   }
+}
+
+/**
+ * Fail before spawning ditto/hdiutil when the bytes on disk are a different
+ * container than the manifest declares. A wrong artifact.format previously
+ * surfaced as "failed to unpack <file>.zip" even though the file was a dmg.
+ */
+function assertContainerMatches(format: string, archivePath: string): void {
+  const actual = sniffContainer(archivePath);
+  if (actual === null || actual === format) return;
+  throw new MupError(EXIT.VERIFY, 'artifact format mismatch: manifest declares ' + format + ' but the downloaded file is a ' + actual, {
+    reason: path.basename(archivePath) + ' starts like a ' + actual + ' container',
+    hint: 'regenerate the manifest with format ' + actual + ' (mup-gen infers it from the URL extension)',
+  });
 }
 
 export { unpackDmg } from './dmg.js';

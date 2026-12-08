@@ -50,6 +50,19 @@ describe('mup-gen app mode', () => {
     validate(manifest);
   });
 
+  it('infers format from the URL and honours --format as an override', async () => {
+    const out = capture();
+    const dmgUrl = 'https://example.com/Demo-1.2.3.dmg?sign=abc&t=1';
+    expect(await runGenerator(['app', DEMO_APP, '--url', dmgUrl, '--now', FIXED_NOW], { io: out.io, deps: deps() })).toBe(0);
+    expect(JSON.parse(out.stdout()).artifacts[0]).toMatchObject({ format: 'dmg', url: dmgUrl });
+
+    const forced = capture();
+    expect(await runGenerator(['app', DEMO_APP, '--url', dmgUrl, '--format', 'zip', '--now', FIXED_NOW], { io: forced.io, deps: deps() })).toBe(0);
+    const manifest = JSON.parse(forced.stdout());
+    expect(manifest.artifacts[0].format).toBe('zip');
+    validate(manifest);
+  });
+
   it('writes <out>/manifests/<id>.json', async () => {
     const box = sandbox();
     try {

@@ -374,7 +374,7 @@ export async function generateApp(appPath: string, opts: GenOptions, deps: GenDe
     size = statSync(opts.archive).size;
   } else {
     const parsed = formatFromUrl(urlText);
-    format = parsed.format;
+    format = opts.format ?? parsed.format;
   }
   const bundle = inspectBundle(appPath, deps.run);
   assertArchMatches(bundle.archs, opts.arch ?? deps.hostArch, opts.archExplicit);

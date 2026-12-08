@@ -40,7 +40,7 @@ public struct ValidationReport: Sendable, Equatable {
     public var isValidForSave: Bool { !hasErrors }
 }
 
-/// GUI 的 L1-L12 检查。纯函数，不访问网络与文件系统；home 由调用方注入以便测试。
+/// GUI 的 L1-L13 检查。纯函数，不访问网络与文件系统；home 由调用方注入以便测试。
 public enum ManifestValidator {
     public static func validate(_ fields: GenFields, home: String = NSHomeDirectory()) -> ValidationReport {
         var issues: [ValidationIssue] = []
@@ -121,6 +121,11 @@ public enum ManifestValidator {
         // L12 strategy
         if UpdateStrategy(rawValue: fields.strategy) == nil {
             issues.append(.init(rule: "L12", code: "local.strategy.enum", field: .strategy, message: "update.strategy 只能是 self、managed 或 manual", severity: .error))
+        }
+
+        // L13 format: the URL extension must agree with the declared format
+        if let inferred = ArtifactFormat.fromURL(fields.url), inferred != fields.format {
+            issues.append(.init(rule: "L13", code: "local.format.mismatch", field: .format, message: "url 的扩展名是 .\(inferred.rawValue)，format 却是 \(fields.format.rawValue)：mup 安装时会用错解包器而失败", severity: .warning))
         }
 
         // 额外：schema 约束（size 非负）

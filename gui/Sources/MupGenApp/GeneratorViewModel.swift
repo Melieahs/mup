@@ -354,6 +354,25 @@ final class GeneratorViewModel: ObservableObject {
         binding(key, keyPath)
     }
 
+    func formatBinding() -> Binding<String> {
+        Binding(
+            get: { self.fields.format.rawValue },
+            set: { value in
+                var copy = self.fields
+                copy.format = ArtifactFormat(rawValue: value) ?? .zip
+                self.fields = copy
+                self.sources[.format] = .user
+                self.generatedAt = Date()
+                self.dryRun = nil
+            }
+        )
+    }
+
+    /// Infers the artifact format from a URL's path extension.
+    public static func formatFromURL(_ raw: String) -> ArtifactFormat? {
+        ArtifactFormat.fromURL(raw)
+    }
+
     func markUser(_ key: FieldKey) {
         sources[key] = .user
     }
@@ -361,6 +380,11 @@ final class GeneratorViewModel: ObservableObject {
     private func updateField(_ key: FieldKey, _ keyPath: WritableKeyPath<GenFields, String>, _ value: String) {
         var copy = fields
         copy[keyPath: keyPath] = value
+        // A pasted download URL decides the format unless the user picked one.
+        if key == .url, sources[.format] != .user, let inferred = Self.formatFromURL(value) {
+            copy.format = inferred
+            sources[.format] = .url
+        }
         fields = copy
         sources[key] = .user
         generatedAt = Date()
@@ -372,6 +396,7 @@ final class GeneratorViewModel: ObservableObject {
         case .plist: return "plist"
         case .github: return "github"
         case .calculated: return "计算"
+        case .url: return "url"
         case .user: return "用户"
         }
     }

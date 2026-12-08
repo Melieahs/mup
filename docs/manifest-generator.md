@@ -148,6 +148,7 @@ mup-gen version
 | `--url <https-url>` | https URL | 无（必填） | app | artifact 下载地址；http → 7，非 https/file 方案 → 2 |
 | `--sha256 <hex>` | 64 位小写 hex | 无 | app | 显式 sha256；格式错 → 2；与 `--archive` 冲突 → 1 |
 | `--archive <zip-path>` | 绝对或相对路径 | 无 | app | 把 `.app` 打包成 zip、计算 sha256 与 size，写入该路径（§5.4） |
+| `--format <dmg\|zip\|tar>` | dmg / zip / tar | 按 `--url` 后缀推断 | app | 覆盖 artifact.format；与 `--archive` 同用时必须是 zip；与 url 后缀不一致时以本选项为准（§5.6） |
 | `--submit <repo-root>` | mup-packages 克隆根（含 `source/index.json`） | 无 | github、app | 写入 `<repo-root>/manual/` 并打印 git 命令，不自动提交（§10）；与 `--out` 互斥 |
 | `--bundle-id <id>` | 字符串 | 从 Info.plist 读 | github、app | 覆盖 bundleId（`--no-inspect` 或 Info.plist 缺失时） |
 | `--bundle-name <Foo.app>` | 以 `.app` 结尾 | 从 .app 目录名读 | github、app | 覆盖 bundleName / install.target 的缺省值 |
@@ -161,7 +162,8 @@ mup-gen version
 
 - `--no-inspect` 与 `--asset` 可同时使用；`--no-inspect` 与 `--bundle-name` 强烈建议同用（§4.6）。
 - `--tag` 只能用于 github 模式；在 app 模式出现 → 2。
-- `--url`、`--sha256`、`--archive` 只能用于 app 模式；在 github 模式出现 → 2。
+- `--url`、`--sha256`、`--archive`、`--format` 只能用于 app 模式；在 github 模式出现 → 2。
+- `--format` 与 `--archive` 同用时必须是 `zip`（打包产物就是 zip），否则 → 2。
 - `--arch universal` 在 app 模式下要求 lipo 实测为 universal，否则 7（§5.3）。
 - `--push` 与 `--submit`、`--out` 三者互斥：同时给出任意两个 → 2。不给 `--push` 时 `--push-dir`/`--push-branch`/`--no-index` 出现 → 2。
 - `--dry-run` 需要至少一个写出目标：`--submit` 或 `--push`；否则 → 2。
@@ -475,9 +477,10 @@ mup-gen app <path/to/Foo.app> --url <https-url> [options]
 
 【必须】`artifact.format` 的确定顺序：
 
-1. 给了 `--archive` → `zip`；
-2. 否则按 `--url` 的路径后缀：`.dmg` → `dmg`、`.zip` → `zip`、`.tar.gz`/`.tgz`/`.tar` → `tar`、`.pkg` → 7（N3）；
-3. 无后缀或无法识别 → 2，提示用 `--archive` 或带后缀的 URL（`--format` 不在 P0 旗标内，Q9）。
+1. 给了 `--format` → 用该值（与 url 后缀不一致也照用，便于裸下载链接）；
+2. 给了 `--archive` → `zip`（若同时给了 `--format` 则必须是 zip）；
+3. 否则按 `--url` 的路径后缀：`.dmg` → `dmg`、`.zip` → `zip`、`.tar.gz`/`.tgz`/`.tar` → `tar`、`.pkg` → 7（N3）；
+4. 无后缀或无法识别 → 2，提示用 `--format`、`--archive` 或带后缀的 URL。
 
 ### 5.7 本地模式完整示例输出
 
@@ -1081,7 +1084,7 @@ Commit: https://github.com/Melieahs/mup-personal/commit/<sha>
 
 GUI 形态的生成器见 [`docs/gui-generator.md`](gui-generator.md)（SwiftUI 原生实现，t56/t67/t68 交付）：
 
-- **实现边界**：`gui/Sources/MupGenCore` 纯 Swift 无 UI、无 Node（零第三方依赖，与 D6 一致）；GUI 内执行 L1-L12 本地校验子集，完整 V1-V12 由 mup 客户端在 `repo add`/安装期复验——**GUI 产出的 manifest 不因此豁免客户端校验**。
+- **实现边界**：`gui/Sources/MupGenCore` 纯 Swift 无 UI、无 Node（零第三方依赖，与 D6 一致）；GUI 内执行 L1-L13 本地校验子集，完整 V1-V12 由 mup 客户端在 `repo add`/安装期复验——**GUI 产出的 manifest 不因此豁免客户端校验**。
 - **字段映射**：M1-M30 由 `ManifestBuilder.swift` 独立重写，与本文 §7 一致；跨实现一致性由「相同输入逐字节相同的 manifest（忽略 `provenance.convertedAt`/`upstream.syncedAt`）」夹具保证（gui-generator.md §3.5、§15.3）。
 - **评分口径差异（R3-2 已修）**：GUI 资产评分（`AssetResolver.swift`）与本文 §4.3 的 kindScore 全序**有意不同**——CLI 面向可复现生成，GUI 面向交互式候选列表（保留不合格候选展示）；两端口径差异见 gui-generator.md §8.3 注记。
 - **提交通道**：GUI 直接经 GitHub REST 开 PR（`GitHubSubmitter.swift`），幂等/覆盖语义与本文 §10.3.1 一致（等价剥离 `convertedAt`/`syncedAt` → E36；不等价默认停止 → E31，显式勾选覆盖后走 `manual/<id>-<yyyyMMddHHmm>` 分支 + PUT 带 `sha`）；CLI 侧为 `--submit <repo-root>` 写本地工作树 + 打印 git/PR 命令。
@@ -1252,7 +1255,7 @@ https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.
 | Q6 | 下载资产可达数百 MB（OBS 约 210-222 MB）用于读 Info.plist | 已定下载 inspect | 建议加 `--max-download-mb`（缺省 500），超出退 7 并提示 `--no-inspect` |
 | Q7 | 私有仓库需要 `GITHUB_TOKEN`；匿名配额 60 次/小时 | 已定支持环境变量 | 文档化为 P0 外的可选增强；CI 场景应使用 token |
 | Q8 | `ditto --sequesterRsrc --keepParent` 的 zip 是否跨机器字节一致（mtime、扩展属性） | 未验证 | `--archive` 只承诺「同机重复打包一致」；不承诺跨机器可复现 |
-| Q9 | app 模式无后缀 URL 一律退 2，是否需要 `--format` | 已定不加 | 保持：用 `--archive` 或带后缀 URL；`--format` 列入 P1 |
+| Q9 | app 模式无后缀 URL 一律退 2，是否需要 `--format` | 已加（0.9.1） | `--format dmg\|zip\|tar` 可覆盖推断；无后缀 URL 仍不带 `--format` 时退 2 |
 | Q10 | `description` 的来源与长度（原写「`release.body` 优先、截断 500」，与 N6 矛盾） | 已定：`repo.description` 优先；缺失取 `release.body` 首段、去 Markdown、截断 200 码点（§7.1.1、M5） | 保持；Q11 是 `--asset` 正则，与本条无关 |
 | Q11 | `--asset` 用正则，shell 转义在 zsh/bash 差异大（与 `description` 无关） | 已定正则 | 保持正则；文档给出 `--asset "\.pkg$"` 的双引号写法 |
 | Q12 | 不同 owner 的同名 repo 归一后仍可能撞 id（大小写、`.` 与 `-`） | §6.1 只保证格式合法 | `--submit` 时对 manual 与 source 索引查重并退 1；纯生成不查重 |
@@ -1263,8 +1266,9 @@ https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v0.3.1 | 2026-12-08 | app 模式新增 `--format dmg\|zip\|tar` 覆盖后缀推断（解决裸下载链接与 CDN 无后缀 URL）；与 `--archive` 同用必须是 zip；§5.6 推断顺序更新；Q9 关闭 | captain |
 | v0.3.0 | 2026-12-08 | 新增 `--push` 直推通道（§10.7）：Git Data API 单 commit 提交 manifest+索引、幂等剥离时间戳、冲突需 `--force`、单 commit、不 force push；§3.4 增 `--push`/`--push-dir`/`--push-branch`/`--no-index`，§3.5 增互斥与 `--dry-run` 前提，§3.6 增 `--push` 失败码，§12.4.2 增示例 D3 |
-| v0.2.1 | 2026-12-08 | 按 t59 对齐实现与 GUI（t50/t51/t56/t67/t68）：§11.1 文件布局改为实际 `src/generator/`（12 模块，`src/gen/` 与 `scripts/build-gen.mjs` 旧规划作废）；§11.4 测试目录改为实际 `tests/generator/`；新增 §11.6 GUI 生成器（mup-gen.app）交叉引用与实现边界（L1-L12 vs 客户端 V1-V12、评分口径差异 R3-2、提交通道对照） |
+| v0.2.1 | 2026-12-08 | 按 t59 对齐实现与 GUI（t50/t51/t56/t67/t68）：§11.1 文件布局改为实际 `src/generator/`（12 模块，`src/gen/` 与 `scripts/build-gen.mjs` 旧规划作废）；§11.4 测试目录改为实际 `tests/generator/`；新增 §11.6 GUI 生成器（mup-gen.app）交叉引用与实现边界（L1-L13 vs 客户端 V1-V12、评分口径差异 R3-2、提交通道对照） |
 | v0.2.0 | 2026-12-07 | 按 t52 复审 F1/F2/F4 统一规格：§10.3/§10.3.1 幂等改为剥离 `provenance.convertedAt` 与 `upstream.syncedAt` 后深比较，定义 `--force` 覆盖 manual manifest 的语义与 `manual: update` 提交信息；§7.1.1 统一 description 为 `repo.description` 优先、`release.body` 首段去 Markdown 截 200 码点（M5、N6、Q10）；新增 §5.1.1 app 路径判定顺序与退出码（2/3/2/3/5/1），同步 §3.4、§3.6、§9.1、§9.2、§9.3、§9.5、§11.4 |
 | v0.1.1 | 2026-12-07 | 按 `src/core/manifest.ts` 实况修正 §8.2：V1 改为 JSON 可解析、V4 改为非空、V7 改为 sha256 格式、V10 改为 type=pkg（仅 install）、V11 改为 arch（仅 install）；表增退出码与代码行号两列并补「核对证据」；同步修正 §3.2、§4.6、§5.2.1、§5.5、§8.1 中错位的 V 规则引用 |
 | v0.1 | 2026-12-07 | 初版：github 与 app 两模式、资产筛选、digest 优先、Info.plist 与 lipo、M1-M30 映射、V1-V12 自校验、退出码 0/1/2/3/4/5/7、`--submit` 通道、实现约定与 7 个端到端示例 |

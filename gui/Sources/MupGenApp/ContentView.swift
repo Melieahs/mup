@@ -439,10 +439,14 @@ private struct FieldEditor: View {
                     .labelsHidden()
                 }
                 GridRow {
-                    label("format", .url)
-                    Text(model.fields.format.rawValue)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    label("format", .format)
+                    Picker("", selection: model.formatBinding()) {
+                        Text("dmg").tag("dmg")
+                        Text("zip").tag("zip")
+                        Text("tar").tag("tar")
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
                 }
             }
         }
@@ -486,7 +490,7 @@ private struct ValidationList: View {
                     .foregroundStyle(model.validation.hasErrors ? .red : .secondary)
             }
             if model.validation.issues.isEmpty {
-                Label("L1-L12 全部通过", systemImage: "checkmark.circle.fill")
+                Label("L1-L13 全部通过", systemImage: "checkmark.circle.fill")
                     .font(.callout)
                     .foregroundStyle(.green)
             } else {
