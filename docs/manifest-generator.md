@@ -654,7 +654,7 @@ repo 名 title-case：把 `-` 与 `_` 替换为空格，按空格分词，每个
 
 | 触发条件 | 写入内容 |
 | --- | --- |
-| `LSUIElement` 为 true | `Menu bar app (LSUIElement)` |
+| `LSUIElement` 为 true | `Declares LSUIElement in Info.plist (menu-bar/background mode; still visible in Applications)` |
 | `CFBundleVersion` 与 `CFBundleShortVersionString` 不同（inspect 时） | `CFBundleVersion <value>` |
 | `--no-inspect` | `Generated without inspecting the bundle; bundleId and os.min unknown` |
 | sha256 缺失（app 模式） | `sha256 not provided; update.strategy=manual` |

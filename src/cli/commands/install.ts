@@ -551,14 +551,7 @@ export async function runInstall(ctx: CommandContext): Promise<CommandOutcome> {
         progress.finish();
         installed.push(plan.id);
         const registration = registerApplication(outcome.path);
-        if (registration.menuBarOnly) {
-          stderrLines.push(
-            'note: ' +
-              plan.id +
-              ' is a menu-bar app (LSUIElement); it has no Dock or Launchpad icon. Open it from the menu bar or run: open ' +
-              shellQuote(outcome.path),
-          );
-        } else if (!registration.registered) {
+        if (!registration.registered) {
           stderrLines.push(
             'warning: could not register ' +
               plan.id +

@@ -445,11 +445,7 @@ export async function runUpgrade(ctx: CommandContext): Promise<CommandOutcome> {
           );
         }
         const registration = registerApplication(outcome.path);
-        if (registration.menuBarOnly) {
-          stderrLines.push(
-            'note: ' + plan.id + ' is a menu-bar app (LSUIElement); it has no Dock or Launchpad icon. Open it from the menu bar or run: open ' + shellQuote(outcome.path),
-          );
-        } else if (!registration.registered) {
+        if (!registration.registered) {
           stderrLines.push('warning: could not register ' + plan.id + ' with Launch Services; open ' + shellQuote(outcome.path) + ' once to refresh');
         }
         for (const warning of outcome.warnings) stderrLines.push('warning: ' + warning);

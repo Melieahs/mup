@@ -119,7 +119,7 @@ function commitOf(value: string | null | undefined): string | undefined {
 
 function notesForBundle(bundle: InspectedBundle, noInspect: boolean, noSha: boolean): string[] {
   const notes: string[] = [];
-  if (bundle.uiElement) notes.push('Menu bar app (LSUIElement)');
+  if (bundle.uiElement) notes.push('Declares LSUIElement in Info.plist (menu-bar/background mode; still visible in Applications)');
   if (bundle.bundleVersion !== undefined && bundle.shortVersion !== undefined
     && bundle.bundleVersion !== bundle.shortVersion) {
     notes.push('CFBundleVersion ' + bundle.bundleVersion);

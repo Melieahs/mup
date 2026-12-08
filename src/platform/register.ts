@@ -6,8 +6,12 @@ const LSREGISTER =
 
 export interface RegistrationResult {
   /**
-   * The app declares LSUIElement / LSBackgroundOnly: macOS treats it as a
-   * menu-bar / background app, so it has no Dock or Launchpad icon by design.
+   * Info.plist declares LSUIElement / LSBackgroundOnly. Informational only:
+   * this static flag does NOT predict runtime appearance. Apps may switch their
+   * activation policy at launch (LocalSend 1.19 ships LSUIElement=true yet has
+   * a normal window and Dock icon), and a declared menu-bar app still lives in
+   * ~/Applications and is fully visible in Finder. Callers must not tell the
+   * user the app is "invisible", "has no Dock icon" or "did not install".
    */
   menuBarOnly: boolean;
   /** lsregister accepted the bundle; a soft failure only means the app may appear later. */
@@ -20,9 +24,10 @@ function plistBool(plistPath: string, key: string): boolean {
 }
 
 /**
- * Register a freshly installed .app with Launch Services and report whether it
- * is a menu-bar app (which will never show up in Launchpad/Apps). Never throws:
- * registration is a nicety, not part of the install contract.
+ * Register a freshly installed .app with Launch Services and report the static
+ * LSUIElement / LSBackgroundOnly flag. The flag is informational: it does not
+ * tell whether the app will show a Dock icon or a window at runtime. Never
+ * throws: registration is a nicety, not part of the install contract.
  */
 export function registerApplication(appPath: string): RegistrationResult {
   const plist = path.join(appPath, 'Contents', 'Info.plist');
