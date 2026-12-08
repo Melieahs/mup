@@ -546,3 +546,10 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - 测试：TypeScript 52 文件 461 项全绿（新增 tests/platform/iso.test.ts 3 项、sniff 的 iso 识别与 mismatch 用例、generator --format iso 与扩展名推断用例）；Swift 90 项 0 失败（新增 AssetResolver iso 用例与 L13 iso 用例）。新 fixture tests/fixtures/artifacts/hello-1.0.0.iso（900K，sha256 f0fadc23ef56a4103be369979b7221d0420ff87a5a38d5c4fc35d7497d16c818）。
 - 端到端：隔离 HOME/MUP_ROOT + file:// 源，repo add → install -y（ISO 内的 Hello.app 落到 ~/Applications）→ list → remove -y，全部 exit 0。
 - 版本：CLI 0.10.0、GUI 0.2.3；产物 mup-0.10.0-darwin-x64 与 mup-gen-0.2.3-darwin-x64.zip。
+
+### 10.20 0.10.1：GUI 直接导入面板的「覆盖已有 manifest」勾选框
+
+- 问题（用户报告）：`mup-gen.app` 的「直接导入到源仓库」面板在目标 manifest 已存在且内容不同时，提示「勾选上方『覆盖已有 manifest』后重新预检」，但面板内根本没有这个勾选框——它只渲染在「创建 PR」通道的预检结果区，用户无从勾选。
+- 修复：`DirectImportPanel` 在预检状态为 `conflict` 或 `overwrite` 时直接渲染勾选框「覆盖已有 manifest（update）」，与 PR 通道共用 `GeneratorViewModel.allowOverwrite`；勾选/取消后立即调用 `runDirectDryRun()` 自动重新预检。提示文案同步改为「勾选上方的『覆盖已有 manifest（update）』即可覆盖（勾选后自动重新预检）」。
+- 验证：Swift 90 项测试全过（2 项 live 跳过）；GUI 0.2.4 构建（x86_64，ad-hoc 签名）。
+- 版本：CLI 0.10.1（版本号同步）、GUI 0.2.4；产物 `mup-0.10.1-darwin-x64` 与 `mup-gen-0.2.4-darwin-x64.zip`。

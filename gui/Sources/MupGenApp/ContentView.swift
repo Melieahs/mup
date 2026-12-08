@@ -669,6 +669,18 @@ private struct DirectImportPanel: View {
                         }
                     }
 
+                    if dryRun.state == .conflict || dryRun.state == .overwrite {
+                        Toggle("覆盖已有 manifest（update）", isOn: Binding(
+                            get: { model.allowOverwrite },
+                            set: { value in
+                                model.allowOverwrite = value
+                                model.runDirectDryRun()
+                            }
+                        ))
+                        .toggleStyle(.checkbox)
+                        .font(.caption2)
+                    }
+
                     ForEach(dryRun.files, id: \.path) { file in
                         Text(actionLabel(file.action) + " " + file.path)
                             .font(.caption2)
@@ -676,7 +688,7 @@ private struct DirectImportPanel: View {
                     }
 
                     if dryRun.state == .conflict && !model.allowOverwrite {
-                        Text("目标 manifest 已存在且内容不同：勾选上方「覆盖已有 manifest」后重新预检。")
+                        Text("目标 manifest 已存在且内容不同：勾选上方的「覆盖已有 manifest（update）」即可覆盖（勾选后自动重新预检）。")
                             .font(.caption2)
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)

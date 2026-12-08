@@ -332,6 +332,7 @@ gui/
 
 1. 「导入预检」调用 `DirectImporter.dryRun`：验证 token 有效、对目标仓库有 push 权限、分支存在，并读取目标 manifest 判断状态；预检不写远端。
 2. 状态：`new`（新建）、`overwrite`（内容不同，需勾选「覆盖已有 manifest」后重新预检）、`equivalent`（已存在且等价——剥离 `provenance.convertedAt` 与 `upstream.syncedAt` 后比较——无需导入）、`conflict`（内容不同且未勾选覆盖，禁止导入）。
+2b. 界面（0.2.4 起）【必须】：状态为 `conflict` / `overwrite` 时，预检结果区直接显示勾选框「覆盖已有 manifest（update）」（与 PR 通道共用同一个 `allowOverwrite` 状态），勾选后立即自动重跑预检；0.2.3 及更早只有 PR 通道渲染该勾选框，直接导入面板仅显示一条指向它的提示，属界面缺陷。
 3. 「直接导入」在一次提交内完成：创建 manifest blob（索引有变更时再加 index blob）→ 以分支树为 `base_tree` 建 tree → 建 commit（`parents=[分支头]`）→ PATCH 分支 ref（`force:false`）。预检后分支被前移时返回 422，提示重新预检后再试。
 4. 成功后显示 commit URL。
 
@@ -1329,6 +1330,7 @@ mup-gen.app/
 | v0.3 | 2026-12-08 | 新增 §4.8 直接导入到源仓库（GUI 内一次 commit 直推可配置仓库/分支/目录，预检状态 new/overwrite/equivalent/conflict）；Q6 拆分为 PR 通道固定目标 + 直接导入可配置 | captain |
 | v0.3.2 | 2026-12-08 | format 改为可编辑下拉并按 url 后缀推断（本地模式不再恒为 zip）；url 变化时若用户未手改 format 则跟随推断；新增 L13 校验（format 与 url 后缀不一致时警告，避免生成「声明 zip、实际下载 dmg」的 manifest 使安装时报 failed to unpack） | captain |
 | v0.3.1 | 2026-12-08 | 新增 §4.9 源包管理（列出并删除源仓库中的 manifest，删除时同步移除 index 条目）；自动 id 改为只用仓库名（不再拼接 owner） | captain |
+| v0.3.4 | 2026-12-09 | 修复 §4.8：直接导入面板在 conflict/overwrite 时缺少「覆盖已有 manifest（update）」勾选框（此前只有 PR 通道有，面板只给提示）；现两处共用 allowOverwrite，勾选即自动重新预检 | captain |
 | v0.3.3 | 2026-12-09 | 新增 iso 容器支持：format 下拉可选 `iso`、资产筛选与 url 后缀推断识别 `.iso`（评分 iso=4、dmg=5）、L13 覆盖 iso；解包复用 dmg 的 hdiutil 挂载逻辑 | captain |
 | v0.2 | 2026-12-08 | 实现对齐（t59，依据 t67/t68）：头部状态与实现状态；§3.1 模块树与 §3.2 边界表改为实际组件（`AssetResolver`/`GitHubAPI`/`ArchiveInspector`/`PlistReader`/`ArchDetector`/`ManifestValidator`/`GitHubSubmitter` 等，修正 t58 F-G1 命名不一致）；§8.3 按实现重写并声明与 CLI §4.3 的口径差异（R3-2）；§12.2 默认架构改 `x86_64`（与 `build-gui.sh` 一致）、版本源路径补全 `gui/` 前缀 | software-architect |
 | v0.1.1 | 2026-12-07 | 同步 `manifest-generator.md` v0.2.0（t61）：§11.2/§11.3/§11.4/§11.5 提交幂等改为剥离 `provenance.convertedAt` 与 `upstream.syncedAt` 后比较（等价 → E36，不等价 → 确认覆盖、分支带时间戳、PUT 带 `sha`、标题 `manual: update`）；§4.6/§9.1 description 改为 `repo.description` 优先、release body 首段去 Markdown、截断 200 码点；§13.1 新增 E36；§15 新增 T-G 两条与 M28-M30；§17 关闭 Q14、新增 Q17 | requirements-analyst |
