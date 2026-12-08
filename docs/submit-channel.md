@@ -96,32 +96,28 @@ ref 更新成功而 PR 创建失败时，分支已存在、commit 完整——�
 
 ### 3.5 接线状态
 
-**当前状态：挂起，未接线。** `src/generator/submit.ts` 没有任何调用方：
+**`pushSource`：已接线（`mup-gen --push`，2026-12-08）。** 逐项对应原必修项：
+
+| 原必修项 | 落地 |
+| --- | --- |
+| 幂等比较前剥离时间戳 | `pushSource` 用 `compareManifestText`（`src/generator/emit.ts`，内部 `stripVolatileTimestamps`）比较远端文件与本次序列化结果；等价且未 `--force` → `alreadyPresent`，退出 0 且不写远端 |
+| 序列化字节对齐 | manifest 与 index 的 blob 都经 `serializeManifest`/固定字段拼装后 base64；与本地 `--submit` 写出的字节一致 |
+
+行为差异（相对 `submitManual`）：不建分支、不开 PR，直接 PATCH 目标分支 ref（`force:false`）；
+manifest 默认落 `manifests/`，索引是其上级 `index.json`（`--no-index` 可跳过）；
+测试 `tests/generator/push.test.ts`（9 项）。
+
+**`submitManual`（PR 到 `manual/`）：仍挂起，未接线。** `src/generator/submit.ts` 中它没有调用方：
 
 - `mup-gen --submit <repo-root>`（t50）走**本地写文件 + 打印 git 命令**（§3.6），
   覆盖了主用例——官方源就是仓库内的 `manual/` 目录，本地写 + 一次 `git push` 即可；
 - GUI 客户端是 Swift 实现，不能复用这份 TypeScript 模块，走自己的 GitHub API 提交；
-- 因此 REST 路径没有使用者，模块保留（不删除）但不接线，避免维护两套等价实现。
+- 因此 PR 路径没有使用者，模块保留（不删除）但不接线，避免维护两套等价实现。
 
-证据（2026-12-07）：`grep -rn "submitManual" src scripts tests` 只命中
+证据（2026-12-08）：`grep -rn "submitManual" src scripts tests` 只命中
 `src/generator/submit.ts` 的定义与 `tests/generator/submit.test.ts` 的库级单测；
-`src/generator/cli.ts` 与 `scripts/` 都不引用它，CLI 的 `--submit` 分支只调用本地写的
-`submitManifest`。
-
-#### 接线前必修项（两项，缺一不可）
-
-1. **幂等比较前剥离时间戳。** 当前把服务端内容与
-   `JSON.stringify(manifest, null, 2) + "\n"` 逐字节比较（`submit.ts:415`）；而
-   `provenance.convertedAt` 与 `upstream.syncedAt` 每次生成都取当前时间，逐字节比较
-   会让重复提交永远判「内容不同」并退出 1，幂等不可达。应改为：两侧 `JSON.parse`
-   后删除 `provenance.convertedAt` 与 `upstream.syncedAt`，再按 JSON 值语义深比较
-   （对象键序无关、数组顺序敏感、`null` 与缺失键不同），与
-   `docs/manifest-generator.md` §10.3.1 及 GUI 提交侧（`docs/gui-generator.md` §11.2）一致。
-2. **序列化字节对齐。** 当前 `manifestContent` 直接用
-   `JSON.stringify(manifest, null, 2)`（`submit.ts:395`），键序取决于对象构造顺序；
-   本地 `--submit` 用 `serializeManifest`（`src/generator/emit.ts`，按 `MANIFEST_KEYS`
-   定序）写文件。接线后 REST 提交的 blob 必须与本地写出的字节一致，否则同一 manifest
-   经两条路径产出不同内容，幂等比较与 PR diff 都会失真。应改为调用 `serializeManifest`。
+`src/generator/cli.ts` 的 `--submit` 分支只调用本地写的 `submitManifest`，
+`--push` 分支调用 `pushSource`。
 
 未接线前的库用法（仅供单测与设计验证，不是受支持的用户入口）：
 

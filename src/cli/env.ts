@@ -6,7 +6,7 @@
 import type { Arch } from '../types.js';
 import { runCmd } from '../platform/exec.js';
 
-export const MUP_VERSION = '0.7.3';
+export const MUP_VERSION = '0.8.0';
 
 export function hostArch(): Arch {
   return process.arch === 'arm64' ? 'arm64' : 'x86_64';

@@ -151,7 +151,11 @@ mup-gen version
 | `--submit <repo-root>` | mup-packages 克隆根（含 `source/index.json`） | 无 | github、app | 写入 `<repo-root>/manual/` 并打印 git 命令，不自动提交（§10）；与 `--out` 互斥 |
 | `--bundle-id <id>` | 字符串 | 从 Info.plist 读 | github、app | 覆盖 bundleId（`--no-inspect` 或 Info.plist 缺失时） |
 | `--bundle-name <Foo.app>` | 以 `.app` 结尾 | 从 .app 目录名读 | github、app | 覆盖 bundleName / install.target 的缺省值 |
-| `--force` | 无 | false | github、app | 允许覆盖已存在的 `--archive` 目标文件，以及 `--submit` 下 `manual/` 中同 id 的 manifest（缺省拒绝，见 §5.4、§10.3） |
+| `--force` | 无 | false | github、app | 允许覆盖已存在的 `--archive` 目标文件，以及 `--submit` 下 `manual/` 中同 id 的 manifest、`--push` 下发往远端的同 id manifest（缺省拒绝，见 §5.4、§10.3、§10.7） |
+| `--push <owner/repo>` | `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` | 无 | github、app | 直接以 GitHub API 提交到该仓库的 `--push-branch`（不 clone、不开 PR），见 §10.7 |
+| `--push-dir <dir>` | 仓库内相对目录 | `manifests` | 配合 `--push` | manifest 落点；`<dir>/../index.json` 作为索引文件（`--no-index` 可关闭索引更新） |
+| `--push-branch <branch>` | 分支名 | `main` | 配合 `--push` | 目标分支；不存在 → 3 |
+| `--no-index` | 无 | false | 配合 `--push` | 只提交 manifest，不改写索引（索引由仓库 workflow 重建时使用） |
 
 ### 3.5 模式互斥
 
@@ -159,6 +163,8 @@ mup-gen version
 - `--tag` 只能用于 github 模式；在 app 模式出现 → 2。
 - `--url`、`--sha256`、`--archive` 只能用于 app 模式；在 github 模式出现 → 2。
 - `--arch universal` 在 app 模式下要求 lipo 实测为 universal，否则 7（§5.3）。
+- `--push` 与 `--submit`、`--out` 三者互斥：同时给出任意两个 → 2。不给 `--push` 时 `--push-dir`/`--push-branch`/`--no-index` 出现 → 2。
+- `--dry-run` 需要至少一个写出目标：`--submit` 或 `--push`；否则 → 2。
 
 ### 3.6 输入校验顺序
 
@@ -172,7 +178,7 @@ mup-gen version
 6. 下载、sha256 与 size（4）；
 7. 解包与 Info.plist（7/1）；
 8. manifest 自校验（V1-V9 失败 → 1；V10-V12 只在安装期执行，触发时为 7）；
-9. 写文件与 `--submit`（1）。
+9. 写文件与 `--submit`（1）；`--push` 的网络往返与远端冲突（3/5/1）。
 
 ## 4. GitHub 模式
 
@@ -974,6 +980,42 @@ Next steps:
 4. 不自动 commit/push；不读取或写入 git 凭据；
 5. `manual/index.json` 更新只保留 `schemaVersion`/`generatedAt`/`packages` 三个键，其余键原样保留（若有）。
 
+### 10.7 `--push` 通道（直推源仓库）
+
+`--push <owner/repo>` 生成后直接把 manifest（与索引）提交到目标仓库的 `--push-branch`，**不 clone、不建分支、不开 PR**。它面向自己维护的源（例如 `Melieahs/mup-personal`），一次生成一次 commit；公共源贡献仍走 `--submit` + PR。
+
+| 项 | 约定 |
+| --- | --- |
+| 默认仓库 | `--push` 的值必填；内部常量 `DEFAULT_PUSH_REPO = 'Melieahs/mup-personal'` 只作为未传 repo 时的兜底（CLI 层总是显式校验） |
+| 默认分支 | `main`；分支不存在 → 3 |
+| 默认目录 | `manifests`；manifest 写到 `<dir>/<id>.json` |
+| 索引文件 | `<dir>/../index.json`（即默认布局下的 `index.json`）；`--no-index` 跳过 |
+| 凭据 | `MUP_GITHUB_TOKEN` → `~/.mup/credentials.json`（0600，`{"github":{"token":"…"}}`）→ 都没有则 5，提示如何配置；token 不打印、不落日志 |
+| 幂等 | 远端已有同 id manifest 且与本次内容等价（剥离 `provenance.convertedAt`/`upstream.syncedAt`，规则同 §10.3.1）→ 打印 `Already present` 并退出 0，不写任何东西 |
+| 冲突 | 内容不等价且未给 `--force` → 1，提示 `re-run with --force`；给了 `--force` 才覆盖 |
+| `--dry-run` | 只做本地校验并打印将提交的文件列表，**不联网、不需要 token** |
+| 远端写操作 | 只用 Git Data API：blob → tree（`base_tree`=当前分支树）→ commit（父提交=当前分支头）→ PATCH ref（`force:false`）。非快进失败即 1，不自动重试、不 force push |
+
+【必须】索引更新规则（`nextSourceIndex`）：
+
+1. 读现有 `index.json`（404 视为空）；只接受 `schemaVersion:1` 与 `packages` 数组；
+2. 同 id 条目整条替换为 `{ id, name, version, manifest: "<dir>/<id>.json" }`，其余条目原样保留（含其额外键）；
+3. `packages` 按 `id` 字典序排序，保证 diff 稳定；
+4. 顶层只写 `schemaVersion` 与 `packages`，**不写 `generatedAt`**（由源仓库的 `build-index` workflow 重建时补齐）。
+
+【必须】单次 push = 单次 commit：manifest 与 index 的 blob 放进同一棵树、同一个 commit、一次 ref 更新；任一步失败都不留下半成品（远端不存在「只更新了一个文件」的中间态）。
+
+输出（人类可读）：
+
+```text
+Pushed demo-app 1.2.3 to Melieahs/mup-personal@main
+  create manifests/demo-app.json
+  update index.json
+Commit: https://github.com/Melieahs/mup-personal/commit/<sha>
+```
+
+`--json` 时 `data` 为 `{ manifest, pushed, warnings }`，其中 `pushed` 含 `dryRun/repo/branch/dir/files/alreadyPresent?/commitSha?/commitUrl?`。
+
 ## 11. 实现约定
 
 ### 11.1 文件布局（按 t50/t51 实现对齐）
@@ -1136,6 +1178,29 @@ $ echo $?
 
 【必须】若两次生成的内容不等价（例如 `--url` 改变），不带 `--force` 时退出 1 并列出差异 JSON Pointer（§10.3.1）；带 `--force` 时按上例覆盖，提交信息改为 `manual: update demo-app 1.2.3`。
 
+### 12.4.2 示例 D3：本地 app + `--push` 直推个人源
+
+```text
+$ mup-gen app Demo.app --url https://example.com/Demo-1.2.3.zip --archive demo.zip \
+    --push Melieahs/mup-personal --dry-run
+Dry run: no files written
+Would push demo-app 1.2.3 to Melieahs/mup-personal@main
+  create manifests/demo-app.json
+  update index.json
+
+$ mup-gen app Demo.app --url https://example.com/Demo-1.2.3.zip --archive demo.zip \
+    --push Melieahs/mup-personal
+Pushed demo-app 1.2.3 to Melieahs/mup-personal@main
+  create manifests/demo-app.json
+  update index.json
+Commit: https://github.com/Melieahs/mup-personal/commit/abc1234
+
+$ # 再跑一次同一命令：内容等价，不写任何东西
+$ mup-gen app Demo.app --url https://example.com/Demo-1.2.3.zip --archive demo.zip \
+    --push Melieahs/mup-personal
+Already present: Melieahs/mup-personal@main manifests/demo-app.json
+```
+
 ### 12.5 示例 E：`--no-inspect` 降级
 
 ```
@@ -1196,6 +1261,7 @@ https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v0.3.0 | 2026-12-08 | 新增 `--push` 直推通道（§10.7）：Git Data API 单 commit 提交 manifest+索引、幂等剥离时间戳、冲突需 `--force`、单 commit、不 force push；§3.4 增 `--push`/`--push-dir`/`--push-branch`/`--no-index`，§3.5 增互斥与 `--dry-run` 前提，§3.6 增 `--push` 失败码，§12.4.2 增示例 D3 |
 | v0.2.1 | 2026-12-08 | 按 t59 对齐实现与 GUI（t50/t51/t56/t67/t68）：§11.1 文件布局改为实际 `src/generator/`（12 模块，`src/gen/` 与 `scripts/build-gen.mjs` 旧规划作废）；§11.4 测试目录改为实际 `tests/generator/`；新增 §11.6 GUI 生成器（mup-gen.app）交叉引用与实现边界（L1-L12 vs 客户端 V1-V12、评分口径差异 R3-2、提交通道对照） |
 | v0.2.0 | 2026-12-07 | 按 t52 复审 F1/F2/F4 统一规格：§10.3/§10.3.1 幂等改为剥离 `provenance.convertedAt` 与 `upstream.syncedAt` 后深比较，定义 `--force` 覆盖 manual manifest 的语义与 `manual: update` 提交信息；§7.1.1 统一 description 为 `repo.description` 优先、`release.body` 首段去 Markdown 截 200 码点（M5、N6、Q10）；新增 §5.1.1 app 路径判定顺序与退出码（2/3/2/3/5/1），同步 §3.4、§3.6、§9.1、§9.2、§9.3、§9.5、§11.4 |
 | v0.1.1 | 2026-12-07 | 按 `src/core/manifest.ts` 实况修正 §8.2：V1 改为 JSON 可解析、V4 改为非空、V7 改为 sha256 格式、V10 改为 type=pkg（仅 install）、V11 改为 arch（仅 install）；表增退出码与代码行号两列并补「核对证据」；同步修正 §3.2、§4.6、§5.2.1、§5.5、§8.1 中错位的 V 规则引用 |

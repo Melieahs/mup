@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXIT, MupError } from '../core/errors.js';
-import { validateForEmit } from './emit.js';
+import { compareManifestText, serializeManifest, validateForEmit } from './emit.js';
 import type { Manifest } from '../types.js';
 import type { GenDeps } from './types.js';
 
@@ -470,4 +470,182 @@ export async function submitManual(
   );
 
   return { dryRun: false, repo, branch, base, files, commitSha, ...pull };
+}
+
+/** Default target repository for --push (the personal source). */
+export const DEFAULT_PUSH_REPO = 'Melieahs/mup-personal';
+
+export interface PushOptions {
+  /** owner/name of the source repository; defaults to Melieahs/mup-personal. */
+  repo?: string;
+  /** Branch to commit on; defaults to main. */
+  branch?: string;
+  /** Directory that holds the manifests; defaults to "manifests". */
+  dir?: string;
+  /** Also write/update index.json next to the manifests (default true). */
+  index?: boolean;
+  /** Overwrite an existing manifest whose content differs. */
+  force?: boolean;
+  /** Preview only: no network call is made. */
+  dryRun?: boolean;
+}
+
+export interface PushResult {
+  dryRun: boolean;
+  repo: string;
+  branch: string;
+  dir: string;
+  files: SubmitFile[];
+  warnings: string[];
+  /** The manifest on the branch is semantically identical (timestamps ignored). */
+  alreadyPresent?: boolean;
+  commitSha?: string;
+  commitUrl?: string;
+}
+
+function normalizePushDir(dir: string): string {
+  return dir.replace(/^\/+/, '').replace(/\/+$/, '');
+}
+
+/** index.json lives next to the directory that holds the manifests. */
+function indexPathFor(dir: string): string {
+  const trimmed = normalizePushDir(dir);
+  if (trimmed === 'manifests') return 'index.json';
+  if (trimmed.endsWith('/manifests')) return trimmed.slice(0, -'/manifests'.length) + '/index.json';
+  return trimmed + '/index.json';
+}
+
+function nextSourceIndex(
+  existing: Record<string, unknown>,
+  manifest: Manifest,
+  dir: string,
+): Record<string, unknown> {
+  let packages: unknown[] = Array.isArray(existing.packages) ? existing.packages.slice() : [];
+  const entry: Record<string, unknown> = {
+    id: manifest.id,
+    name: manifest.name,
+    version: manifest.version,
+    manifest: normalizePushDir(dir) + '/' + manifest.id + '.json',
+  };
+  packages = packages.filter((item) => {
+    return !(item !== null && typeof item === 'object' && !Array.isArray(item) &&
+      (item as Record<string, unknown>).id === manifest.id);
+  });
+  packages.push(entry);
+  packages.sort((a, b) => {
+    const left = a !== null && typeof a === 'object' && !Array.isArray(a) ? String((a as Record<string, unknown>).id ?? '') : '';
+    const right = b !== null && typeof b === 'object' && !Array.isArray(b) ? String((b as Record<string, unknown>).id ?? '') : '';
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+  return {
+    ...existing,
+    schemaVersion: 1,
+    packages,
+  };
+}
+
+/**
+ * Push one generated manifest straight to a source repository's branch
+ * (personal use: no pull request, the branch is updated directly).
+ *
+ * The commit carries the manifest and, unless index:false, the repository
+ * index.json entry. Comparison against what is already on the branch strips
+ * the volatile timestamps, so a re-run with the same upstream version is a
+ * no-op (alreadyPresent) instead of a conflict.
+ */
+export async function pushSource(
+  manifest: Manifest,
+  options: PushOptions = {},
+  deps: SubmitDeps,
+): Promise<PushResult> {
+  const repo = options.repo ?? DEFAULT_PUSH_REPO;
+  const branch = options.branch ?? 'main';
+  const dir = normalizePushDir(options.dir ?? 'manifests');
+  const writeIndex = options.index !== false;
+  const warnings = validateForEmit(manifest, { id: manifest.id }, deps);
+  const content = serializeManifest(manifest);
+  const manifestPath = dir + '/' + manifest.id + '.json';
+  const indexPath = writeIndex ? indexPathFor(dir) : undefined;
+  const files: SubmitFile[] = [];
+
+  if (options.dryRun === true) {
+    files.push({ path: manifestPath, action: 'create' });
+    if (indexPath !== undefined) files.push({ path: indexPath, action: 'update' });
+    return { dryRun: true, repo, branch, dir, files, warnings };
+  }
+
+  const token = resolveSubmitToken(deps);
+  const baseSha = await getRef(repo, branch, deps, token);
+  if (baseSha === null) {
+    throw new MupError(EXIT.NOT_FOUND, 'branch not found: ' + repo + '@' + branch, {
+      hint: 'check the repository name and --push-branch',
+    });
+  }
+  const parentTreeSha = await getCommitTree(repo, baseSha, deps, token);
+
+  const existing = await getContent(repo, manifestPath, branch, deps, token);
+  if (existing !== null) {
+    const comparison = compareManifestText(decodedContent(existing, manifestPath), content);
+    if (comparison.equivalent && options.force !== true) {
+      return {
+        dryRun: false,
+        repo,
+        branch,
+        dir,
+        files: [{ path: manifestPath, action: 'unchanged' }],
+        warnings,
+        alreadyPresent: true,
+      };
+    }
+    if (!comparison.equivalent && options.force !== true) {
+      const shown = comparison.differences.length > 0 ? comparison.differences.join(', ') : 'content differs';
+      throw new MupError(EXIT.RUNTIME, 'manifest already exists with different content: ' + manifestPath, {
+        reason: comparison.error ?? shown,
+        hint: 're-run with --force to overwrite it',
+      });
+    }
+  }
+
+  const treeEntries: TreeEntry[] = [];
+  const manifestBlobSha = await createBlob(repo, content, deps, token);
+  treeEntries.push({ path: manifestPath, mode: '100644', type: 'blob', sha: manifestBlobSha });
+  files.push({ path: manifestPath, action: existing === null ? 'create' : 'update' });
+
+  if (indexPath !== undefined) {
+    const indexFile = await getContent(repo, indexPath, branch, deps, token);
+    let indexObject: Record<string, unknown> = { schemaVersion: 1, packages: [] };
+    if (indexFile !== null) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(decodedContent(indexFile, indexPath));
+      } catch {
+        throw new MupError(EXIT.RUNTIME, indexPath + ' on ' + branch + ' is not valid JSON');
+      }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new MupError(EXIT.RUNTIME, indexPath + ' on ' + branch + ' is not a JSON object');
+      }
+      indexObject = parsed as Record<string, unknown>;
+    }
+    const nextIndex = nextSourceIndex(indexObject, manifest, dir);
+    const indexBlobSha = await createBlob(repo, JSON.stringify(nextIndex, null, 2) + '\n', deps, token);
+    treeEntries.push({ path: indexPath, mode: '100644', type: 'blob', sha: indexBlobSha });
+    files.push({ path: indexPath, action: indexFile === null ? 'create' : 'update' });
+  }
+
+  const newTreeSha = await createTree(repo, parentTreeSha, treeEntries, deps, token);
+  const action = existing === null ? 'add' : 'update';
+  const message = 'mup-gen: ' + action + ' ' + manifest.id + ' ' + manifest.version;
+  const commitSha = await createCommit(repo, message, newTreeSha, baseSha, deps, token);
+  await pointBranch(repo, branch, commitSha, true, deps, token);
+
+  return {
+    dryRun: false,
+    repo,
+    branch,
+    dir,
+    files,
+    warnings,
+    commitSha,
+    commitUrl: 'https://github.com/' + repo + '/commit/' + commitSha,
+  };
 }

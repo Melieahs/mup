@@ -23,7 +23,15 @@ export interface GenOptions {
   sha256?: string;
   archive?: string;
   submit?: string;
-  /** Preview --submit/--out without writing any file. */
+  /** Push straight to a source repository (owner/repo) instead of a local checkout. */
+  push?: string;
+  /** Directory inside the pushed repository; defaults to manifests. */
+  pushDir?: string;
+  /** Branch to push to; defaults to main. */
+  pushBranch?: string;
+  /** Do not write/update the repository index.json next to the manifests. */
+  pushNoIndex: boolean;
+  /** Preview --submit/--push/--out without writing any file. */
   dryRun: boolean;
   bundleId?: string;
   bundleName?: string;

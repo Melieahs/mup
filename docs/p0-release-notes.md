@@ -516,3 +516,13 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - 问题：`install`/`upgrade` 在 `Info.plist` 声明 `LSUIElement`/`LSBackgroundOnly` 时输出 "is a menu-bar app (LSUIElement); it has no Dock or Launchpad icon"。该静态标志不等于运行时行为：应用可在启动时切换 activation policy（本机 LocalSend 1.19 声明 `LSUIElement=true`，却有正常窗口并被用户固定在 Dock）；菜单栏应用也照常位于 `~/Applications`，在 Finder 中可见。把应用"没出现在列表"归因于该标志是错误诊断——真实原因是源 `index.json` 未收录（v0.7.2 之前）。
 - 修复：删除 `src/cli/commands/install.ts` 与 `upgrade.ts` 的该提示；`src/platform/register.ts` 的注释明确该标志仅供信息、不得据此声称应用不可见；manifest 生成器 notes 改为中性描述 "Declares LSUIElement in Info.plist (menu-bar/background mode; still visible in Applications)"（`src/generator/generate.ts`，`docs/manifest-generator.md` §7.3 同步）。
 - 测试：全量 49 文件 443 项全绿（`register.test.ts` 的静态标志测试保留，语义已注明仅供信息）。
+
+### 10.17 0.8.0：mup-gen `--push` 直推个人源仓库
+
+- 需求：自己维护的源（如 `Melieahs/mup-personal`）不想走 PR，生成 manifest 后直接提交；顺带配置本机凭据。
+- 新增 CLI 选项：`--push <owner/repo>`、`--push-dir <dir>`（默认 `manifests`）、`--push-branch <branch>`（默认 `main`）、`--no-index`；与 `--submit`/`--out` 互斥，`--dry-run` 需要 `--submit` 或 `--push`。
+- 实现：`src/generator/submit.ts` 新增 `pushSource`（复用既有 Git Data API 封装）：本地校验 → 读分支 ref/父提交树 → 读远端 manifest 并做剥离时间戳的语义比较（等价 → `alreadyPresent`，不同且无 `--force` → 退出 1）→ blob（manifest + 索引）→ tree（`base_tree`）→ commit → PATCH ref（`force:false`）。索引按 `id` 排序、条目 `manifest` 指向 `<dir>/<id>.json`、不写 `generatedAt`（交给源仓库 workflow）。
+- 凭据：`MUP_GITHUB_TOKEN` → `~/.mup/credentials.json`（0600，`{"github":{"token":"…"}}`）→ 退出 5；本机已写入凭据（文件权限 600，token 不打印）。
+- 文档：`docs/manifest-generator.md` §3.4/§3.5/§3.6/§10.7/§12.4.2 与 §14 变更记录；`docs/submit-channel.md` §3.5 区分 `pushSource`（已接线）与 `submitManual`（仍挂起）。
+- 测试：新增 `tests/generator/push.test.ts` 9 项（dry-run 无网络、无 token 退出 5、单 commit + 索引内容、时间戳剥离幂等、冲突退出 1、`--force` 覆盖、`--no-index`、分支不存在退出 3、自定义目录）；全量 50 文件 452 项全绿。
+- 验证：`node dist/generator/cli.js --help` 列出四个新选项；对真实 mup-personal 以 `--dry-run` 与真实 push 各跑一次（见发布记录）。

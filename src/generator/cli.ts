@@ -6,6 +6,7 @@ import type { ExitCode } from '../core/errors.js';
 import { runCmd } from '../platform/exec.js';
 import { displayJsonPointer, serializeManifest } from './emit.js';
 import { generateApp, generateGithub } from './generate.js';
+import { pushSource } from './submit.js';
 import { parseArgs } from './args.js';
 import type { GenDeps, GenOptions, GenResult, Io } from './types.js';
 
@@ -41,7 +42,11 @@ const HELP = [
   '  --id <id>               override the generated package id',
   '  --out <dir>             write <dir>/manifests/<id>.json',
   '  --submit <repo-root>    write into <repo-root>/manual/ (mup-packages)',
-  '  --dry-run               preview --submit without writing files',
+  '  --push <owner/repo>     commit the manifest straight to a source repository',
+  '  --push-dir <dir>        manifest directory inside --push repo (default manifests)',
+  '  --push-branch <name>    branch for --push (default main)',
+  '  --no-index              do not update the repository index.json with --push',
+  '  --dry-run               preview --submit/--push without writing files',
   '  --no-inspect            skip downloading and reading the bundle',
   '  --bundle-id <id>        override the bundle identifier',
   '  --bundle-name <x.app>   override the bundle name',
@@ -250,6 +255,52 @@ function emitSuccess(result: GenResult, options: GenOptions, deps: GenDeps, io: 
   return EXIT.OK;
 }
 
+async function emitPushed(
+  result: GenResult,
+  options: GenOptions,
+  deps: GenDeps,
+  io: Io,
+): Promise<number> {
+  const pushed = await pushSource(result.manifest, {
+    repo: options.push,
+    branch: options.pushBranch,
+    dir: options.pushDir,
+    index: !options.pushNoIndex,
+    force: options.force,
+    dryRun: options.dryRun,
+  }, deps);
+  if (options.json) {
+    io.stdout(JSON.stringify({
+      ok: true,
+      command: 'gen',
+      data: {
+        manifest: result.manifest,
+        pushed,
+        warnings: result.warnings,
+        ...(options.dryRun ? { dryRun: true } : {}),
+      },
+    }) + '\n');
+    return EXIT.OK;
+  }
+  if (!options.quiet) {
+    for (const warning of pushed.warnings) io.stderr(warning + '\n');
+  }
+  if (options.dryRun) {
+    io.stdout('Dry run: no files written\n');
+    io.stdout('Would push ' + result.manifest.id + ' ' + result.manifest.version + ' to ' + pushed.repo + '@' + pushed.branch + '\n');
+    for (const file of pushed.files) io.stdout('  ' + file.action + ' ' + file.path + '\n');
+    return EXIT.OK;
+  }
+  if (pushed.alreadyPresent === true) {
+    io.stdout('Already present: ' + pushed.repo + '@' + pushed.branch + ' ' + (pushed.files[0]?.path ?? '') + '\n');
+    return EXIT.OK;
+  }
+  io.stdout('Pushed ' + result.manifest.id + ' ' + result.manifest.version + ' to ' + pushed.repo + '@' + pushed.branch + '\n');
+  for (const file of pushed.files) io.stdout('  ' + file.action + ' ' + file.path + '\n');
+  io.stdout('Commit: ' + (pushed.commitUrl ?? pushed.commitSha ?? '') + '\n');
+  return EXIT.OK;
+}
+
 export interface RunOptions {
   io?: Io;
   deps?: Partial<GenDeps>;
@@ -289,6 +340,7 @@ export async function runGenerator(argv: string[], options: RunOptions = {}): Pr
     const result = parsed.mode === 'app'
       ? await generateApp(parsed.input, opts, deps, warnings)
       : await generateGithub(parsed.input, opts, deps, warnings);
+    if (opts.push !== undefined) return await emitPushed(result, opts, deps, io);
     return emitSuccess(result, opts, deps, io);
   } catch (err) {
     return emitError(err, opts.json, io);

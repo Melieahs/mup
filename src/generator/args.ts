@@ -22,6 +22,10 @@ const VALUE_FLAGS: Record<string, keyof GenOptions | 'none'> = {
   '--sha256': 'sha256',
   '--archive': 'archive',
   '--submit': 'submit',
+  '--push': 'push',
+  '--push-dir': 'pushDir',
+  '--push-branch': 'pushBranch',
+  '--no-index': 'none',
   '--dry-run': 'none',
   '--bundle-id': 'bundleId',
   '--bundle-name': 'bundleName',
@@ -31,7 +35,7 @@ const VALUE_FLAGS: Record<string, keyof GenOptions | 'none'> = {
 
 const BOOLEAN_FLAGS = new Set([
   '--json', '--quiet', '--verbose', '--no-color', '--help', '--version',
-  '--no-inspect', '--force', '--dry-run',
+  '--no-inspect', '--force', '--dry-run', '--no-index',
 ]);
 
 const SHORT_FLAGS: Record<string, string> = { '-q': '--quiet', '-v': '--verbose', '-h': '--help' };
@@ -68,6 +72,7 @@ export function defaultOptions(): GenOptions {
     noInspect: false,
     force: false,
     dryRun: false,
+    pushNoIndex: false,
     maxDownloadMb: 500,
   };
 }
@@ -116,6 +121,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
       else if (name === '--no-inspect') options.noInspect = true;
       else if (name === '--force') options.force = true;
       else if (name === '--dry-run') options.dryRun = true;
+      else if (name === '--no-index') options.pushNoIndex = true;
       else if (name === '--help') help = true;
       else if (name === '--version') version = true;
       i += 1;
@@ -144,6 +150,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
     else if (name === '--sha256') options.sha256 = value;
     else if (name === '--archive') options.archive = value;
     else if (name === '--submit') options.submit = value;
+    else if (name === '--push') options.push = value;
+    else if (name === '--push-dir') options.pushDir = value;
+    else if (name === '--push-branch') options.pushBranch = value;
     else if (name === '--bundle-id') options.bundleId = value;
     else if (name === '--bundle-name') options.bundleName = value;
     else if (name === '--max-download-mb') {
@@ -182,8 +191,8 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
   if (help) return { mode, input, options, help, version };
 
-  if (options.dryRun && options.submit === undefined) {
-    usage('--dry-run requires --submit', 'use --dry-run with --submit <repo-root> to preview without writing');
+  if (options.dryRun && options.submit === undefined && options.push === undefined) {
+    usage('--dry-run requires --submit or --push', 'use --dry-run with --submit <repo-root> or --push <owner/repo> to preview without writing');
   }
   if (mode === 'app') {
     if (options.tag !== undefined) usage('--tag is only valid in github mode');
@@ -199,6 +208,23 @@ export function parseArgs(argv: string[]): ParsedArgs {
   }
   if (options.out !== undefined && options.submit !== undefined) {
     usage('--out and --submit are mutually exclusive');
+  }
+  if (options.push !== undefined) {
+    if (options.submit !== undefined) usage('--push and --submit are mutually exclusive');
+    if (options.out !== undefined) usage('--push and --out are mutually exclusive');
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(options.push)) {
+      usage('invalid --push value "' + options.push + '"', 'expected owner/repo, for example Melieahs/mup-personal');
+    }
+  } else {
+    if (options.pushDir !== undefined) usage('--push-dir requires --push');
+    if (options.pushBranch !== undefined) usage('--push-branch requires --push');
+    if (options.pushNoIndex) usage('--no-index requires --push');
+  }
+  if (options.pushDir !== undefined && (options.pushDir.startsWith('/') || options.pushDir.split('/').includes('..'))) {
+    usage('invalid --push-dir "' + options.pushDir + '"', 'expected a relative directory under the repository root');
+  }
+  if (options.pushBranch !== undefined && options.pushBranch.trim() === '') {
+    usage('--push-branch requires a value');
   }
   if (options.assetPattern !== undefined) {
     try {
