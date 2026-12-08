@@ -525,4 +525,4 @@ npm run build && npm test   →  30 files / 254 tests 全绿，exit 0（0.3.2；
 - 凭据：`MUP_GITHUB_TOKEN` → `~/.mup/credentials.json`（0600，`{"github":{"token":"…"}}`）→ 退出 5；本机已写入凭据（文件权限 600，token 不打印）。
 - 文档：`docs/manifest-generator.md` §3.4/§3.5/§3.6/§10.7/§12.4.2 与 §14 变更记录；`docs/submit-channel.md` §3.5 区分 `pushSource`（已接线）与 `submitManual`（仍挂起）。
 - 测试：新增 `tests/generator/push.test.ts` 9 项（dry-run 无网络、无 token 退出 5、单 commit + 索引内容、时间戳剥离幂等、冲突退出 1、`--force` 覆盖、`--no-index`、分支不存在退出 3、自定义目录）；全量 50 文件 452 项全绿。
-- 验证：`node dist/generator/cli.js --help` 列出四个新选项；对真实 mup-personal 以 `--dry-run` 与真实 push 各跑一次（见发布记录）。
+- 验证：`node bin/mup-gen.mjs --help` 列出四个新选项；对 `~/.local/bin/mup`（SEA）验证 `mup 0.8.0`；对真实 mup-personal 以 `--dry-run` 演练一次，并用 `pushSource` 实测 `notadep-smartdock`（远端内容等价 → `alreadyPresent`，未产生 commit），写入路径由 9 项单测覆盖。

@@ -323,7 +323,7 @@ $MUP_ROOT/
 4. [`docs/p0-requirements.md`](docs/p0-requirements.md) — P0 需求范围、数据契约与验收基线
 5. [`docs/p0-architecture.md`](docs/p0-architecture.md) — 技术方案：模块划分、类型、锁与原子写
 6. [`docs/cask-conversion.md`](docs/cask-conversion.md) — Cask JSON → mup Manifest 转换规格与官方源设计
-7. [`docs/manifest-generator.md`](docs/manifest-generator.md) — mup-gen 生成器规格：github/app 输入、flag、--submit 通道
+7. [`docs/manifest-generator.md`](docs/manifest-generator.md) — mup-gen 生成器规格：github/app 输入、flag、--submit 通道与 --push 直推（§10.7）
 8. [`docs/gui-generator.md`](docs/gui-generator.md) — GUI 生成器 mup-gen.app 规格（SwiftUI，实现对齐稿）
 9. [`docs/submit-channel.md`](docs/submit-channel.md) — mup-packages manual/ 提交通道与 CI 合并规则
 10. [`docs/official-source.md`](docs/official-source.md) — 官方源仓库布局与 build-source CLI 参考
