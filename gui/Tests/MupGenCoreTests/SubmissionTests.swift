@@ -306,3 +306,258 @@ final class SubmissionTests: XCTestCase {
         XCTAssertTrue(branch?.url.contains("git/refs") == true)
     }
 }
+
+/// 直接导入：一次 commit 写 manifest（+索引），不建分支、不开 PR。
+final class DirectImportTests: XCTestCase {
+    private func manifest(version: String = "1.2.3", convertedAt: Date = TestSupport.date("2026-12-07T01:00:00Z")) -> String {
+        var fields = TestSupport.validFields()
+        fields.version = version
+        return ManifestBuilder.serialize(
+            fields: fields,
+            origin: .localApp(name: "Demo.app"),
+            syncedAt: TestSupport.date("2026-12-07T00:00:00Z"),
+            convertedAt: convertedAt
+        )
+    }
+
+    private func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    private func importer() -> DirectImporter {
+        DirectImporter(token: "token", session: makeSession(), baseURL: URL(string: "https://api.github.test")!)
+    }
+
+    private func plan(json: String, directory: String = "manifests", updateIndex: Bool = true, id: String = "demo-app") -> DirectImportPlan {
+        DirectImportPlan(
+            owner: "Melieahs",
+            repo: "mup-personal",
+            branch: "main",
+            directory: directory,
+            id: id,
+            name: "Demo",
+            version: "1.2.3",
+            manifestJSON: json,
+            updateIndex: updateIndex
+        )
+    }
+
+    private func data(_ json: String) -> Data { Data(json.utf8) }
+
+    private func contents(_ json: String) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "content": Data(json.utf8).base64EncodedString(),
+            "sha": "remote-sha",
+            "encoding": "base64",
+        ])
+    }
+
+    private func handler(manifestStatus: Int, remoteManifest: String? = nil, indexStatus: Int = 404, indexJSON: String? = nil) -> (URLRequest) throws -> (Int, Data) {
+        return { request in
+            let url = request.url?.absoluteString ?? ""
+            let method = request.httpMethod ?? "GET"
+            if method == "GET", url.hasSuffix("/user") {
+                return (200, self.data("{\"login\":\"tester\"}"))
+            }
+            if method == "GET", url.contains("/contents/manifests/demo-app.json") {
+                if manifestStatus == 200, let remoteManifest { return (200, try self.contents(remoteManifest)) }
+                return (manifestStatus, self.data("{}"))
+            }
+            if method == "GET", url.contains("/contents/index.json") {
+                if indexStatus == 200, let indexJSON { return (200, try self.contents(indexJSON)) }
+                return (indexStatus, self.data("{}"))
+            }
+            if method == "GET", url.contains("/git/ref/heads/main") {
+                return (200, self.data("{\"object\":{\"sha\":\"main-sha\"}}"))
+            }
+            if method == "GET", url.contains("/git/commits/main-sha") {
+                return (200, self.data("{\"tree\":{\"sha\":\"tree-sha\"}}"))
+            }
+            if method == "GET", url.contains("/repos/Melieahs/") {
+                return (200, self.data("{\"full_name\":\"Melieahs/mup-personal\",\"html_url\":\"https://github.com/Melieahs/mup-personal\",\"permissions\":{\"push\":true,\"admin\":false}}"))
+            }
+            if method == "POST", url.hasSuffix("/git/blobs") {
+                return (201, self.data("{\"sha\":\"blob-sha\"}"))
+            }
+            if method == "POST", url.hasSuffix("/git/trees") {
+                return (201, self.data("{\"sha\":\"next-tree\"}"))
+            }
+            if method == "POST", url.hasSuffix("/git/commits") {
+                return (201, self.data("{\"sha\":\"commit-sha\"}"))
+            }
+            if method == "PATCH", url.contains("/git/refs/heads/main") {
+                return (200, self.data("{}"))
+            }
+            return (404, self.data("{}"))
+        }
+    }
+
+    override func setUp() {
+        super.setUp()
+        StubURLProtocol.reset()
+    }
+
+    override func tearDown() {
+        StubURLProtocol.reset()
+        super.tearDown()
+    }
+
+    func testIndexPathFollowsManifestDirectory() {
+        XCTAssertEqual(DirectImportPlan.indexPath(for: "manifests"), "index.json")
+        XCTAssertEqual(DirectImportPlan.indexPath(for: "manifests/"), "index.json")
+        XCTAssertEqual(DirectImportPlan.indexPath(for: "sources/demo/manifests"), "sources/demo/index.json")
+        XCTAssertEqual(DirectImportPlan.indexPath(for: "other"), "index.json")
+    }
+
+    func testPlanNormalizesBranchDirectoryAndPaths() {
+        let plan = DirectImportPlan(owner: "  Melieahs ", repo: "mup-personal", branch: " ", directory: "/manifests/", id: "demo-app", name: "Demo", version: "1.2.3", manifestJSON: "{}")
+        XCTAssertEqual(plan.owner, "Melieahs")
+        XCTAssertEqual(plan.branch, "main")
+        XCTAssertEqual(plan.directory, "manifests")
+        XCTAssertEqual(plan.manifestPath, "manifests/demo-app.json")
+        XCTAssertEqual(plan.indexPath, "index.json")
+    }
+
+    func testDryRunNewManifestAndNewIndex() async throws {
+        StubURLProtocol.handler = handler(manifestStatus: 404, indexStatus: 404)
+        let dryRun = try await importer().dryRun(plan(json: manifest()))
+        XCTAssertEqual(dryRun.state, .new)
+        XCTAssertTrue(dryRun.canImport)
+        XCTAssertTrue(dryRun.checks.allSatisfy(\.passed))
+        XCTAssertEqual(dryRun.files.map(\.path), ["manifests/demo-app.json", "index.json"])
+        XCTAssertEqual(dryRun.files.map(\.action), ["create", "create"])
+        let index = try XCTUnwrap(dryRun.indexJSON)
+        let root = try JSONSerialization.jsonObject(with: Data(index.utf8)) as? [String: Any]
+        XCTAssertEqual(root?["schemaVersion"] as? Int, 1)
+        let packages = root?["packages"] as? [[String: Any]]
+        XCTAssertEqual(packages?.count, 1)
+        XCTAssertEqual(packages?.first?["id"] as? String, "demo-app")
+        XCTAssertEqual(packages?.first?["manifest"] as? String, "manifests/demo-app.json")
+    }
+
+    func testDryRunEquivalentManifestNeedsNoImport() async throws {
+        StubURLProtocol.handler = handler(
+            manifestStatus: 200,
+            remoteManifest: manifest(convertedAt: TestSupport.date("2026-12-01T00:00:00Z")),
+            indexStatus: 200,
+            indexJSON: index(with: [["id": "demo-app", "name": "Demo", "version": "1.2.3", "manifest": "manifests/demo-app.json"]])
+        )
+        let dryRun = try await importer().dryRun(plan(json: manifest()))
+        XCTAssertEqual(dryRun.state, .equivalent)
+        XCTAssertFalse(dryRun.canImport)
+        XCTAssertEqual(dryRun.files.first { $0.path == "manifests/demo-app.json" }?.action, "unchanged")
+    }
+
+    func testDryRunConflictBlocksUntilOverwrite() async throws {
+        StubURLProtocol.handler = handler(manifestStatus: 200, remoteManifest: manifest(version: "9.9.9"))
+        let importer = self.importer()
+        let conflict = try await importer.dryRun(plan(json: manifest()))
+        XCTAssertEqual(conflict.state, .conflict)
+        XCTAssertFalse(conflict.canImport)
+
+        let overwrite = try await importer.dryRun(plan(json: manifest()), allowOverwrite: true)
+        XCTAssertEqual(overwrite.state, .overwrite)
+        XCTAssertTrue(overwrite.canImport)
+    }
+
+    func testDryRunMergeKeepsExistingIndexEntries() async throws {
+        StubURLProtocol.handler = handler(
+            manifestStatus: 404,
+            indexStatus: 200,
+            indexJSON: index(with: [["id": "other-app", "name": "Other", "version": "2.0.0", "manifest": "manifests/other-app.json"]])
+        )
+        let dryRun = try await importer().dryRun(plan(json: manifest()))
+        let index = try XCTUnwrap(dryRun.indexJSON)
+        let root = try JSONSerialization.jsonObject(with: Data(index.utf8)) as? [String: Any]
+        let packages = root?["packages"] as? [[String: Any]]
+        XCTAssertEqual(packages?.compactMap { $0["id"] as? String }, ["demo-app", "other-app"])
+        XCTAssertEqual(dryRun.files.first { $0.path == "index.json" }?.action, "update")
+    }
+
+    func testRunCommitsManifestAndIndexInOneCommit() async throws {
+        StubURLProtocol.handler = handler(manifestStatus: 404, indexStatus: 404)
+        let importer = self.importer()
+        let dryRun = try await importer.dryRun(plan(json: manifest()))
+        StubURLProtocol.clearCaptured()
+        let result = try await importer.run(dryRun)
+        XCTAssertEqual(result.alreadyPresent, false)
+        XCTAssertEqual(result.commitURL?.absoluteString, "https://github.com/Melieahs/mup-personal/commit/commit-sha")
+
+        let captures = StubURLProtocol.captured()
+        XCTAssertEqual(captures.filter { $0.method == "POST" && $0.url.hasSuffix("/git/blobs") }.count, 2)
+        let tree = try XCTUnwrap(captures.first { $0.method == "POST" && $0.url.hasSuffix("/git/trees") })
+        let treeBody = try JSONSerialization.jsonObject(with: tree.body ?? Data()) as? [String: Any]
+        XCTAssertEqual(treeBody?["base_tree"] as? String, "tree-sha")
+        let entries = treeBody?["tree"] as? [[String: Any]]
+        XCTAssertEqual(entries?.compactMap { $0["path"] as? String }, ["manifests/demo-app.json", "index.json"])
+        let commit = try XCTUnwrap(captures.first { $0.method == "POST" && $0.url.hasSuffix("/git/commits") })
+        let commitBody = try JSONSerialization.jsonObject(with: commit.body ?? Data()) as? [String: Any]
+        XCTAssertEqual(commitBody?["message"] as? String, "mup-gen: add demo-app 1.2.3")
+        XCTAssertEqual(commitBody?["tree"] as? String, "next-tree")
+        XCTAssertEqual(commitBody?["parents"] as? [String], ["main-sha"])
+        let patch = try XCTUnwrap(captures.first { $0.method == "PATCH" && $0.url.contains("/git/refs/heads/main") })
+        let patchBody = try JSONSerialization.jsonObject(with: patch.body ?? Data()) as? [String: Any]
+        XCTAssertEqual(patchBody?["sha"] as? String, "commit-sha")
+        XCTAssertEqual(patchBody?["force"] as? Bool, false)
+    }
+
+    func testRunWithoutIndexSkipsIndexFile() async throws {
+        StubURLProtocol.handler = handler(manifestStatus: 404)
+        let importer = self.importer()
+        let dryRun = try await importer.dryRun(plan(json: manifest(), updateIndex: false))
+        XCTAssertEqual(dryRun.indexJSON, nil)
+        StubURLProtocol.clearCaptured()
+        _ = try await importer.run(dryRun)
+        let captures = StubURLProtocol.captured()
+        XCTAssertEqual(captures.filter { $0.method == "POST" && $0.url.hasSuffix("/git/blobs") }.count, 1)
+        let tree = try XCTUnwrap(captures.first { $0.method == "POST" && $0.url.hasSuffix("/git/trees") })
+        let treeBody = try JSONSerialization.jsonObject(with: tree.body ?? Data()) as? [String: Any]
+        XCTAssertEqual((treeBody?["tree"] as? [[String: Any]])?.count, 1)
+    }
+
+    func testRunOnConflictThrowsE31() async throws {
+        StubURLProtocol.handler = handler(manifestStatus: 200, remoteManifest: manifest(version: "9.9.9"))
+        let importer = self.importer()
+        let dryRun = try await importer.dryRun(plan(json: manifest()))
+        do {
+            _ = try await importer.run(dryRun)
+            XCTFail("应抛 E31")
+        } catch let error as DirectImportError {
+            XCTAssertEqual(error.code, "E31")
+        }
+    }
+
+    func testRunOnEquivalentReturnsAlreadyPresent() async throws {
+        StubURLProtocol.handler = handler(manifestStatus: 200, remoteManifest: manifest(), indexStatus: 200, indexJSON: index(with: []))
+        let importer = self.importer()
+        let dryRun = try await importer.dryRun(plan(json: manifest()))
+        StubURLProtocol.clearCaptured()
+        let result = try await importer.run(dryRun)
+        XCTAssertEqual(result.alreadyPresent, true)
+        XCTAssertNil(result.commitURL)
+        XCTAssertTrue(StubURLProtocol.captured().isEmpty)
+    }
+
+    func testRunBlocksWhenChecksFail() async throws {
+        StubURLProtocol.handler = handler(manifestStatus: 404)
+        let importer = self.importer()
+        let dryRun = try await importer.dryRun(plan(json: manifest()))
+        var failed = dryRun.checks
+        failed[0] = SubmissionCheck(id: "token", title: "token 有效", passed: false, detail: "无效")
+        let blocked = DirectImportDryRun(plan: dryRun.plan, checks: failed, state: .new, files: dryRun.files, indexJSON: dryRun.indexJSON)
+        do {
+            _ = try await importer.run(blocked)
+            XCTFail("应抛 E30")
+        } catch let error as DirectImportError {
+            XCTAssertEqual(error.code, "E30")
+        }
+    }
+
+    private func index(with packages: [[String: Any]]) -> String {
+        let root: [String: Any] = ["schemaVersion": 1, "packages": packages]
+        let data = try! JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        return String(data: data, encoding: .utf8)!
+    }
+}

@@ -609,8 +609,121 @@ private struct PreviewPane: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+
+                Divider().padding(.vertical, 2)
+
+                DirectImportPanel()
             }
             .padding(12)
+        }
+    }
+}
+
+/// 直接导入到源仓库：一次 commit 写 manifest（+索引），不建分支、不开 PR。
+private struct DirectImportPanel: View {
+    @EnvironmentObject private var model: GeneratorViewModel
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text("仓库").font(.caption2).foregroundStyle(.secondary)
+                    TextField("owner/repo", text: $model.directTargetRepo)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 200)
+                    Text("分支").font(.caption2).foregroundStyle(.secondary)
+                    TextField("main", text: $model.directBranch)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 70)
+                    Text("目录").font(.caption2).foregroundStyle(.secondary)
+                    TextField("manifests", text: $model.directDirectory)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 90)
+                }
+                .font(.caption2)
+
+                Toggle("同时更新 index.json", isOn: $model.directUpdateIndex)
+                    .toggleStyle(.checkbox)
+                    .font(.caption2)
+
+                if let dryRun = model.directDryRun {
+                    Text(stateText(dryRun))
+                        .font(.caption).bold()
+                        .foregroundStyle(stateColor(dryRun))
+
+                    ForEach(dryRun.checks) { check in
+                        HStack(spacing: 4) {
+                            Image(systemName: check.passed ? "checkmark.circle" : "xmark.circle")
+                                .foregroundStyle(check.passed ? .green : .red)
+                            Text(check.title + "：" + check.detail)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    ForEach(dryRun.files, id: \.path) { file in
+                        Text(actionLabel(file.action) + " " + file.path)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if dryRun.state == .conflict && !model.allowOverwrite {
+                        Text("目标 manifest 已存在且内容不同：勾选上方「覆盖已有 manifest」后重新预检。")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                if let text = model.directResultText {
+                    Text(text)
+                        .font(.caption2)
+                        .foregroundStyle(.green)
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                }
+
+                HStack(spacing: 8) {
+                    Button("导入预检") { model.runDirectDryRun() }
+                        .disabled(model.validation.hasErrors || model.isImporting || model.saveBlocked || model.fields.id.isEmpty)
+                    Button("直接导入") { model.importDirect() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.isImporting || !(model.directDryRun?.canImport ?? false))
+                    if model.isImporting {
+                        ProgressView().controlSize(.small)
+                    }
+                    Spacer()
+                }
+                .font(.caption2)
+            }
+            .padding(.top, 4)
+        } label: {
+            Label("直接导入到源仓库", systemImage: "arrow.up.doc")
+                .font(.caption)
+        }
+    }
+
+    private func stateText(_ dryRun: DirectImportDryRun) -> String {
+        switch dryRun.state {
+        case .equivalent: return "已存在且等价（无需导入）"
+        case .conflict: return "冲突：目标 manifest 内容不同"
+        case .overwrite: return "将覆盖已有 manifest"
+        case .new: return dryRun.canImport ? "预检通过，可以导入" : "预检未通过"
+        }
+    }
+
+    private func stateColor(_ dryRun: DirectImportDryRun) -> Color {
+        if dryRun.state == .equivalent { return .green }
+        return dryRun.canImport ? .green : .red
+    }
+
+    private func actionLabel(_ action: String) -> String {
+        switch action {
+        case "create": return "新建"
+        case "update": return "更新"
+        default: return "不变"
         }
     }
 }

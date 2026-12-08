@@ -28,6 +28,14 @@ final class GeneratorViewModel: ObservableObject {
     @Published var saveBlocked = false
     @Published var pendingOversizeAsset: AssetCandidate?
 
+    @Published var directTargetRepo: String
+    @Published var directBranch: String
+    @Published var directDirectory: String
+    @Published var directUpdateIndex: Bool
+    @Published var directDryRun: DirectImportDryRun?
+    @Published var isImporting = false
+    @Published var directResultText: String?
+
     @Published var saveDirectory: String
     @Published var maxDownloadMB: Int
     @Published var targetArch: Arch
@@ -41,6 +49,10 @@ final class GeneratorViewModel: ObservableObject {
     private static let saveDirectoryKey = "mup-gen.saveDirectory"
     private static let maxDownloadKey = "mup-gen.maxDownloadMB"
     private static let targetArchKey = "mup-gen.targetArch"
+    private static let directRepoKey = "mup-gen.directRepo"
+    private static let directBranchKey = "mup-gen.directBranch"
+    private static let directDirectoryKey = "mup-gen.directDirectory"
+    private static let directUpdateIndexKey = "mup-gen.directUpdateIndex"
 
     init() {
         let defaults = UserDefaults.standard
@@ -49,7 +61,12 @@ final class GeneratorViewModel: ObservableObject {
         maxDownloadMB = storedMax > 0 ? storedMax : 500
         let storedArch = defaults.string(forKey: Self.targetArchKey).flatMap(Arch.init(rawValue:))
         targetArch = storedArch ?? ArchDetector.hostArchitecture
-        token = Keychain.readToken() ?? ""
+        directTargetRepo = defaults.string(forKey: Self.directRepoKey) ?? "Melieahs/mup-personal"
+        directBranch = defaults.string(forKey: Self.directBranchKey) ?? "main"
+        directDirectory = defaults.string(forKey: Self.directDirectoryKey) ?? "manifests"
+        let storedIndexFlag = defaults.object(forKey: Self.directUpdateIndexKey) as? Bool
+        directUpdateIndex = storedIndexFlag ?? true
+        token = Keychain.readToken() ?? MupCredentials.gitHubToken() ?? ""
     }
 
     var validation: ValidationReport { ManifestValidator.validate(fields, home: NSHomeDirectory()) }
@@ -434,6 +451,91 @@ final class GeneratorViewModel: ObservableObject {
         }
     }
 
+    // MARK: - 直接导入（不建分支、不开 PR）
+
+    var directImportPlan: DirectImportPlan? {
+        let parts = directTargetRepo.split(separator: "/").map(String.init)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return DirectImportPlan(
+            owner: parts[0],
+            repo: parts[1],
+            branch: directBranch,
+            directory: directDirectory,
+            id: fields.id,
+            name: fields.name,
+            version: fields.version,
+            manifestJSON: manifestJSON,
+            updateIndex: directUpdateIndex
+        )
+    }
+
+    func runDirectDryRun() {
+        guard !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            present(MupGenError(code: "E33", message: "需要 GitHub token 才能导入", detail: "请在设置中填写 token"))
+            return
+        }
+        guard !validation.hasErrors else {
+            present(MupGenError(code: "E30", message: "校验未通过，无法导入", detail: "请先修复校验错误"))
+            return
+        }
+        guard let plan = directImportPlan else {
+            present(MupGenError(code: "E30", message: "目标仓库格式应为 owner/repo"))
+            return
+        }
+        isImporting = true
+        errorMessage = nil
+        directResultText = nil
+        statusText = "正在执行导入预检…"
+        currentTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await DirectImporter(token: self.token).dryRun(plan, allowOverwrite: self.allowOverwrite)
+                self.directDryRun = result
+                if result.state == .equivalent {
+                    self.statusText = "已存在且等价，无需导入"
+                } else if result.canImport {
+                    self.statusText = "预检通过，可以导入"
+                } else {
+                    self.statusText = "预检未通过"
+                }
+            } catch {
+                self.present(error)
+            }
+            self.isImporting = false
+        }
+    }
+
+    func importDirect() {
+        guard let dryRun = directDryRun else {
+            present(MupGenError(code: "E30", message: "请先执行导入预检"))
+            return
+        }
+        guard dryRun.canImport else {
+            present(MupGenError(code: "E30", message: "导入预检未通过，禁止导入"))
+            return
+        }
+        isImporting = true
+        statusText = "正在直接导入…"
+        currentTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await DirectImporter(token: self.token).run(dryRun)
+                if result.alreadyPresent {
+                    self.directResultText = "已存在且等价，无需提交"
+                } else if let url = result.commitURL {
+                    self.directResultText = "已直接导入：" + url.absoluteString
+                } else {
+                    self.directResultText = "已直接导入"
+                }
+                self.statusText = self.directResultText ?? ""
+                self.directDryRun = nil
+            } catch {
+                self.present(error)
+            }
+            self.isImporting = false
+        }
+    }
+
     var submissionPlan: SubmissionPlan {
         SubmissionPlanner.plan(
             manifestJSON: manifestJSON,
@@ -450,6 +552,10 @@ final class GeneratorViewModel: ObservableObject {
         defaults.set(saveDirectory, forKey: Self.saveDirectoryKey)
         defaults.set(maxDownloadMB, forKey: Self.maxDownloadKey)
         defaults.set(targetArch.rawValue, forKey: Self.targetArchKey)
+        defaults.set(directTargetRepo, forKey: Self.directRepoKey)
+        defaults.set(directBranch, forKey: Self.directBranchKey)
+        defaults.set(directDirectory, forKey: Self.directDirectoryKey)
+        defaults.set(directUpdateIndex, forKey: Self.directUpdateIndexKey)
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             Keychain.deleteToken()

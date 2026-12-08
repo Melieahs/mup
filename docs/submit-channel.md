@@ -96,6 +96,8 @@ ref 更新成功而 PR 创建失败时，分支已存在、commit 完整——�
 
 ### 3.5 接线状态
 
+**GUI 直接导入：已接线（mup-gen.app 0.2.0，2026-12-08）。** `DirectImporter`（Swift，GUI 用）走同一套 Git Data API 直推：blob → tree（`base_tree`）→ commit → PATCH ref（`force:false`）；目标 `owner/repo`、分支、目录均可在界面配置，默认 `Melieahs/mup-personal` / `main` / `manifests`；索引路径按目录推导；等价 manifest 零写入；不建分支、不开 PR。详见 `docs/gui-generator.md` §4.8。
+
 **`pushSource`：已接线（`mup-gen --push`，2026-12-08）。** 逐项对应原必修项：
 
 | 原必修项 | 落地 |
@@ -231,6 +233,7 @@ merge-manual.mjs 覆盖/独有 id/校验失败退出 2/空 manual 目录；
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v1.3 | 2026-12-08 | GUI 直接导入接线（mup-gen.app 0.2.0，`DirectImporter`）：§3.5 增补直接导入通道（可配置仓库/分支/目录、索引路径推导、等价零写入、不开 PR） | captain |
 | v1.2 | 2026-12-07 | t64：merge-manual 增加 `--arch`（默认 x86_64）/`--macos`（默认 26）并以 `phase: 'install'` 调 `checkManifest`——V10/V11 生效阻断（退出码 2），V12 `os.min` 降级为 warning 记入 `report.warnings` 不阻断；§1/§2/§4/§5 措辞从 V1-V9（实际）改为 V1-V11+V12 warning（实际）；§6 补 tests/scripts/merge-manual-install.test.ts；§8 Q1 关闭 |
 | v1.1 | 2026-12-07 | t63：§3.5 声明 `submit.ts` 挂起未接线并列出两项必修（剥离 `provenance.convertedAt`/`upstream.syncedAt` 后深比较；改用 `MANIFEST_KEYS` 定序的 `serializeManifest`）；新增 §5.1 说明 merge-manual 实际只执行 V1-V9；§3.6/§4 采用新建/覆盖双模板分支名与提交信息；新增 §8 待确认 |
 | v1.0 | 2026-12-07 | t51 初稿：manual/ 通道约定、合并优先级、REST 提交路径、PR 规则、merge-manual 参考实现 |

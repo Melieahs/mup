@@ -345,14 +345,28 @@ No packages installed.        exit 0
 
 - NSHumanReadableCopyright 缺失（规格标可选）；Resources/ 为空、无图标与 zh-Hans.lproj（规格标可选）。不算缺陷，仅记录。
 
-## 10. 结论与建议
+## 10. GUI 直接导入（mup-gen 0.2.0，实际执行）
+
+对象：mup-gen.app 新增「直接导入到源仓库」面板（规格 §4.8，实现 `gui/Sources/MupGenCore/DirectImporter.swift`）。
+
+| 编号 | 用例 | 结果 | 证据 |
+| --- | --- | --- | --- |
+| D01 | SPM 单元测试 80 项全通过（含 DirectImportTests 11 项） | PASS | `swift test`：Executed 80 tests, with 0 failures |
+| D02 | 只读 live 预检：对 `Melieahs/mup-personal` 现有 manifest 幂等识别为 equivalent，零写入 | PASS | `MUP_GEN_LIVE=1 swift test --filter LiveDirectImportTests`；files 全为 unchanged，5.7s |
+| D03 | 写入 live：一次 commit 同时新增 manifest 与更新 index.json | PASS | commit `fe8e3160`（"mup-gen: add mup-gen-smoke 158.0.8127.108"，added `manifests/mup-gen-smoke.json`，modified `index.json`） |
+| D04 | 清理：删除 smoke manifest 并由 build-index workflow 重建索引 | PASS | commit `7705c5a8` 删除文件；workflow run 48017254409/48017337453 success；commit `2cabd9c5` 重建 `index.json`（4 个包） |
+| D05 | GUI 面板点击（真机 UI 操作） | 未执行 | 同 §8 限制：需用户授权后人工操作 |
+
+备注：D02/D03 直接调用 `DirectImporter`（与 GUI 按钮同一代码路径），GUI 按钮点击本身未做自动化验证；raw.githubusercontent.com 对清理结果有 CDN 缓存延迟，以 GitHub API 读取为准。
+
+## 11. 结论与建议
 
 1. **静态验收通过**：干净构建 exit 0 且可复现（sha 一致）、结构/Info.plist/二进制静态检查合规、SPM 55/55、CLI 生成物可被 mup 消费、错误路径退出码正确。
 2. 3 条文档偏差（F-G1 medium、F-G2/F-G3 low）建议由文档维护者在下次规格修订中处理；不影响运行。
 3. **GUI 真机交互未执行**（§8 九项），需用户明确授权后在独立时间段完成；届时建议复用原 t58 真机契约，并重点验证：拖入 Hello.app 的字段展示、GitHub URL 资产列表与 digest、保存 JSON 可 jq 解析、错误提示可读、键盘与 VoiceOver。
 4. 本报告未修改任何源码；git status 中 gui/、scripts/build-gui.sh 等为 t56 未提交产物，本次仅新增本报告。
 
-## 11. 复现命令
+## 12. 复现命令
 
 @@@
 cd /Users/cyu/Documents/deepseek-harness/develop/mup
@@ -396,8 +410,9 @@ node bin/mup-gen.mjs app /System/Applications/Utilities/Terminal.app --url http:
 node bin/mup-gen.mjs octocat/Hello-World --json                             # 3
 @@@
 
-## 12. 变更记录
+## 13. 变更记录
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v1.1 | 2026-12-08 | 新增 §10 GUI 直接导入验证（D01–D05：80 项单测、live 只读/写入/清理）；原 §10–§12 顺延为 §11–§13 | captain |
 | v1.0 | 2026-12-07 | 首版（静态验收）：构建/结构/Info.plist/二进制/SPM 测试/CLI 生成+消费/错误路径；GUI 交互 9 项未执行；findings F-G1–F-G4 |

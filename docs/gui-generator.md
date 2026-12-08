@@ -314,6 +314,28 @@ gui/
 3. 校验失败时，错误字段对应的 JSON 行背景高亮为警示色；点击横幅中的错误项滚动到该行【应当】。
 4. 超过 2000 行时降低渲染频率（见 §9.5），不得出现输入卡顿。
 
+### 4.8 直接导入到源仓库
+
+预览面板底部可展开「直接导入到源仓库」，把当前 manifest 直接提交到指定仓库的默认分支，不建分支、不开 PR（个人自用源场景）。
+
+| 控件 | 默认 | 说明 |
+| --- | --- | --- |
+| 仓库 | `Melieahs/mup-personal` | `owner/repo`，必须是两段式 |
+| 分支 | `main` | 必须已存在，不自动创建 |
+| 目录 | `manifests` | manifest 目录；索引路径由它推导（见下） |
+| 同时更新 `index.json` | 开 | 按 id 合并条目后排序；索引不存在时新建 |
+
+索引路径推导【必须】：目录恰为 `manifests` → 仓库根 `index.json`；目录以 `/manifests` 结尾（如 `manual/manifests`）→ 其父目录下的 `index.json`；其他目录 → 仓库根 `index.json`。
+
+流程【必须】：
+
+1. 「导入预检」调用 `DirectImporter.dryRun`：验证 token 有效、对目标仓库有 push 权限、分支存在，并读取目标 manifest 判断状态；预检不写远端。
+2. 状态：`new`（新建）、`overwrite`（内容不同，需勾选「覆盖已有 manifest」后重新预检）、`equivalent`（已存在且等价——剥离 `provenance.convertedAt` 与 `upstream.syncedAt` 后比较——无需导入）、`conflict`（内容不同且未勾选覆盖，禁止导入）。
+3. 「直接导入」在一次提交内完成：创建 manifest blob（索引有变更时再加 index blob）→ 以分支树为 `base_tree` 建 tree → 建 commit（`parents=[分支头]`）→ PATCH 分支 ref（`force:false`）。预检后分支被前移时返回 422，提示重新预检后再试。
+4. 成功后显示 commit URL。
+
+边界：不删除任何文件、不修改分支保护设置；等价值时零写入；token 只读自设置（钥匙串优先，回退 `~/.mup/credentials.json` 的 `github.token`，不回写）。
+
 ## 5. 状态机
 
 ### 5.1 状态定义
@@ -1272,7 +1294,7 @@ mup-gen.app/
 | Q3 | 用户改 id 后，保存文件名是否强制跟随？ | 建议强制 `<id>.json`，并提示（§10.1、E17）；理由：V3 会拒绝不一致 | 影响保存体验 |
 | Q4 | 是否启用 App Sandbox？ | 建议不启用；理由：需要执行 `hdiutil`/`lipo` 并访问用户任意目录；不上架 Mac App Store（N5） | 影响打包与权限 |
 | Q5 | 崩溃后是否恢复草稿？ | 建议 v0.1 不做；理由：草稿含未验证字段，恢复易误保存 | 影响 §7.6 |
-| Q6 | 提交目标仓库是否可配置？ | 建议固定 `Melieahs/mup-packages`；理由：与 CLI `--submit` 一致，减少误投 | 影响 §11.1 |
+| Q6 | 提交目标仓库是否可配置？ | 已定：PR 通道固定 `Melieahs/mup-packages`（与 CLI `--submit` 一致，减少误投）；直接导入通道（§4.8）可配置 `owner/repo`，默认 `Melieahs/mup-personal` | 影响 §4.8、§11.1 |
 | Q7 | 是否需要安全作用域书签保存目录访问权？ | 建议不加（非沙盒）；若未来上沙盒再引入 | 影响 §10.3 |
 | Q8 | 默认保存目录为 `~/Documents/mup-manifests`，而 CLI `--out` 默认 `.`，是否统一？ | 建议保持 GUI 的文档目录默认，但在帮助中说明差异 | 影响 S12 |
 | Q9 | 截图/演示时是否打码用户名？ | 建议提供「演示模式」隐藏路径中的用户段（⌥ 点击关于面板） | 影响 §13.3 |
@@ -1289,6 +1311,7 @@ mup-gen.app/
 
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
+| v0.3 | 2026-12-08 | 新增 §4.8 直接导入到源仓库（GUI 内一次 commit 直推可配置仓库/分支/目录，预检状态 new/overwrite/equivalent/conflict）；Q6 拆分为 PR 通道固定目标 + 直接导入可配置 | captain |
 | v0.2 | 2026-12-08 | 实现对齐（t59，依据 t67/t68）：头部状态与实现状态；§3.1 模块树与 §3.2 边界表改为实际组件（`AssetResolver`/`GitHubAPI`/`ArchiveInspector`/`PlistReader`/`ArchDetector`/`ManifestValidator`/`GitHubSubmitter` 等，修正 t58 F-G1 命名不一致）；§8.3 按实现重写并声明与 CLI §4.3 的口径差异（R3-2）；§12.2 默认架构改 `x86_64`（与 `build-gui.sh` 一致）、版本源路径补全 `gui/` 前缀 | software-architect |
 | v0.1.1 | 2026-12-07 | 同步 `manifest-generator.md` v0.2.0（t61）：§11.2/§11.3/§11.4/§11.5 提交幂等改为剥离 `provenance.convertedAt` 与 `upstream.syncedAt` 后比较（等价 → E36，不等价 → 确认覆盖、分支带时间戳、PUT 带 `sha`、标题 `manual: update`）；§4.6/§9.1 description 改为 `repo.description` 优先、release body 首段去 Markdown、截断 200 码点；§13.1 新增 E36；§15 新增 T-G 两条与 M28-M30；§17 关闭 Q14、新增 Q17 | requirements-analyst |
 | v0.1 | 2026-12-07 | 初稿：范围 S1-S14、非目标 N1-N16、架构与 Node 边界、交互与状态机、6 个线框、L1-L12 与 V1-V12 分工、输出与提交、打包脚本与 Info.plist、错误码 E1-E35、可访问性、测试与手测清单、待确认 Q1-Q16 | requirements-analyst |
